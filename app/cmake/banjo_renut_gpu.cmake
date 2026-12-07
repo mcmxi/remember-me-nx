@@ -80,6 +80,14 @@ if(REXGLUE_PLATFORM_SWITCH)
     endfunction()
 endif()
 
+# remember-me-nx: the PC build with a cache already translated (tools/rm_pc_shader_cache.py), SPIR-V only.
+if(NOT REXGLUE_PLATFORM_SWITCH AND RM_PC_SHADER_CACHE_CPP)
+    function(banjo_renut_shader_cache_override TARGET)
+        target_sources(${TARGET} PRIVATE "${RM_PC_SHADER_CACHE_CPP}")
+        set_source_files_properties("${RM_PC_SHADER_CACHE_CPP}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    endfunction()
+endif()
+
 include("${CMAKE_SOURCE_DIR}/src/renut_engine/gpu/gpu.cmake")
 
 add_library(banjo_renut_gpu OBJECT

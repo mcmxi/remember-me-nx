@@ -218,3 +218,12 @@ PacingSnapshot GetPacingSnapshot() { return {}; }
 
 extern "C" void AsuraRequestFrameDiag() {}
 #endif
+
+// remember-me-nx: banjo_hot_guest.cpp is not built here, so its answer for Renut is given in this file (same text as
+// cpu/banjo_hot_guest.cpp): whether the generated code marks the store cards (tools/store_cards.py).
+#include "renut_pch.h"
+#if defined(REX_CARD) && !defined(REX_STORE_CARDS_OFF)
+extern "C" const bool g_banjo_store_cards = true;
+#else
+extern "C" const bool g_banjo_store_cards = false;
+#endif
