@@ -1,4 +1,4 @@
-# asura-nx: clean Asura's Wrath codegen configuration (no Katamari addresses).
+# Remember Me codegen configuration. No register diet until this game's audits.
 includes = [
   "config/asurawrath_funcs.toml",
   "config/renut_hooks.toml",
@@ -22,15 +22,3 @@ fp_copy_pairs = true
 fp_copy_forwarding = true
 div_inline = true
 fp_moves_modeless = true
-
-non_volatile_as_local = true
-non_volatile_as_local_keep = ["v64-v127"]
-elide_lr_stores = true
-non_argument_as_local = true
-non_argument_as_local_keep = [
-  0x82B59834,
-  0x82B90438,
-  0x82B904F0,
-  0x82C31368,
-  0x82DC2510,
-]
