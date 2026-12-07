@@ -293,7 +293,7 @@ endif()
 # banjo-nx (2026-10-17): Ryujinx starts NROs without argv[0]; the SDK then takes the NRO's usual place on the SD
 # (sdk/src/core/filesystem_posix.cpp). A console's hbloader always passes the path, so nothing changes there.
 if(REXGLUE_PLATFORM_SWITCH AND TARGET rexcore)
-    target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/asura-nx/asurawrath_nx.nro")
+    target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/remember-me-nx/renut.nro")
 endif()
 
 # banjo-nx (2026-10-16): Renut's Direct3D-level renderer as a second renderer, chosen at boot (banjo_renderer = "renut";
@@ -915,7 +915,7 @@ foreach(_dep imgui xxhash renderdoc)
 endforeach()
 
 # Nintendo Switch: renut.nro next to the ELF. On the SD card it goes in
-# sdmc:/switch/banjo-nx/ with the extracted disc in game_root/ beside it.
+# sdmc:/switch/remember-me-nx/ with the extracted disc in game_root/ beside it.
 if(REXGLUE_PLATFORM_SWITCH)
     # Link map: which object each function came from, for ranking the profiler's samples per function
     # (tools/switch-cpu-profile.py). It must come from the same build as the NRO that was profiled.
@@ -943,7 +943,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     endif()
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
-        AUTHOR "Bánh Mì"
+        AUTHOR "remember-me-nx"
         VERSION "1.0.2"
         ${RENUT_ICON_ARG})
 endif()

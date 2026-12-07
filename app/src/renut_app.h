@@ -49,7 +49,7 @@ void Enable();
 #include <functional>
 #include <string>
 
-// Asura's Wrath integration
+// Remember Me integration
 
 REXCVAR_DECLARE(bool, banjo_show_fps);
 
@@ -76,7 +76,7 @@ public:
 
     static std::unique_ptr<rex::ui::WindowedApp> Create(
         rex::ui::WindowedAppContext& ctx) {
-        return std::unique_ptr<RenutApp>(new RenutApp(ctx, "asurawrath_nx", PPCImageConfig));
+        return std::unique_ptr<RenutApp>(new RenutApp(ctx, "remember_me_nx", PPCImageConfig));
     }
 
     std::string_view BuiltInConfig() const override {
@@ -177,7 +177,7 @@ public:
         REXLOG_INFO("[build] {}", RexAppBuildStamp());
         blur::small_alloc::Enable();
         if (!SaveDataExists()) {
-            REXLOG_INFO("No Asura's Wrath save found; relying on switch_message_box_focused for first setup");
+            REXLOG_INFO("No Remember Me save found; relying on switch_message_box_focused for first setup");
         }
         banjo::LogEnhancements();
         katamari::stage_diag::Start();
@@ -214,9 +214,8 @@ public:
 
         for (const auto& dir : {exe_dir / "Update", exe_dir / "update",
                                 files_dir / "Update", files_dir / "update",
-                                std::filesystem::path("sdmc:/switch/asura-nx/Update"),
-                                std::filesystem::path("/switch/asura-nx/Update"),
-                                std::filesystem::path("/switch/asura_wrath_recomp/Update")}) {
+                                std::filesystem::path("sdmc:/switch/remember-me-nx/Update"),
+                                std::filesystem::path("/switch/remember-me-nx/Update")}) {
             if (std::filesystem::is_directory(dir, ec)) {
                 if (std::filesystem::exists(dir / "installed.txt", ec)) {
                     REXLOG_INFO("[Update] Directory {} already marked as installed; skipping", dir.string());
@@ -248,7 +247,7 @@ public:
         }
         for (const auto& profile : std::filesystem::directory_iterator(user_data_root_path_, ec)) {
             if (std::filesystem::exists(
-                    profile.path() / "43430817" / "00000001" / "SAVEDATA.DAT", ec)) {
+                    profile.path() / "4343082F" / "00000001" / "SAVEDATA.DAT", ec)) {
                 return true;
             }
         }
@@ -279,18 +278,12 @@ public:
 
         if (!std::filesystem::exists(paths.config_path, ec)) {
             for (const auto& candidate : {
-                exe_dir / "asurawrath_nx.toml",
-                exe_dir / "asura_wrath_recomp.toml",
+                exe_dir / "remember_me_nx.toml",
                 exe_dir / "renut.toml",
-                paths.user_data_root / "asurawrath_nx.toml",
-                paths.user_data_root / "asura_wrath_recomp.toml",
+                paths.user_data_root / "remember_me_nx.toml",
                 paths.user_data_root / "renut.toml",
-                std::filesystem::path("sdmc:/switch/asura-nx/asurawrath_nx.toml"),
-                std::filesystem::path("sdmc:/switch/asura-nx/asura_wrath_recomp.toml"),
-                std::filesystem::path("/switch/asura-nx/asurawrath_nx.toml"),
-                std::filesystem::path("/switch/asura-nx/asura_wrath_recomp.toml"),
-                std::filesystem::path("/switch/asura_wrath_recomp/asurawrath_nx.toml"),
-                std::filesystem::path("/switch/asura_wrath_recomp/asura_wrath_recomp.toml")}) {
+                std::filesystem::path("sdmc:/switch/remember-me-nx/remember_me_nx.toml"),
+                std::filesystem::path("/switch/remember-me-nx/remember_me_nx.toml")}) {
                 if (std::filesystem::exists(candidate, ec)) {
                     paths.config_path = candidate;
                     break;
@@ -307,12 +300,10 @@ public:
 #if REX_PLATFORM_SWITCH || defined(__SWITCH__)
                 exe_dir / "game",
                 exe_dir / "game_root",
-                std::filesystem::path("/switch/asura-nx/game"),
-                std::filesystem::path("/switch/asura-nx/game_root"),
+                std::filesystem::path("/switch/remember-me-nx/game"),
+                std::filesystem::path("/switch/remember-me-nx/game_root"),
                 paths.user_data_root / "game",
                 paths.user_data_root / "game_root",
-                std::filesystem::path("/switch/asura_wrath_recomp/game"),
-                std::filesystem::path("/switch/asura_wrath_recomp/game_root"),
 #endif
                 cur_dir / "game",
                 cur_dir / ".." / "game",
@@ -322,7 +313,6 @@ public:
                 exe_dir / ".." / ".." / "game",
                 cur_dir / "extracted",
                 exe_dir / "extracted",
-                std::filesystem::path("G:/!Project/!port/Asuras Wrath/game"),
                 cur_dir / "game_root",
                 exe_dir / "game_root"}) {
                 if (std::filesystem::is_regular_file(dir / "default.xex", ec) ||
@@ -342,7 +332,6 @@ public:
                 exe_dir / "Update", exe_dir / "update",
                 exe_dir / ".." / "dlc-update" / "update",
                 exe_dir / ".." / ".." / "dlc-update" / "update",
-                std::filesystem::path("G:/!Project/!port/Asuras Wrath/dlc-update/update"),
                 paths.game_data_root / "Update", paths.game_data_root / "update"}) {
                 if (!dir.empty() && std::filesystem::is_regular_file(dir / "default.xexp", ec)) {
                     paths.update_data_root = dir;
