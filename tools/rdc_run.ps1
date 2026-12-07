@@ -4,7 +4,7 @@
 param([string]$Script, [string]$In, [string]$Out, [int]$First = 0, [int]$Last = 1000000000, [int]$TimeoutS = 900)
 $root = Split-Path -Parent $PSScriptRoot
 # renut-ultimate (2026-11-13): the RenderDoc folder from RENDERDOC_DIR, else banjo-nx's copy.
-$rdcDir = if ($env:RENDERDOC_DIR) { $env:RENDERDOC_DIR } else { "D:\Banjo kazooie port\tools\RenderDoc_1.46_64" }
+$rdcDir = if ($env:RENDERDOC_DIR) { $env:RENDERDOC_DIR } else { "I:\x360-ports\toolchain\RenderDoc_1.46_64" }
 $q = Join-Path $rdcDir "qrenderdoc.exe"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $env:RDC_IN = (Resolve-Path $In).Path

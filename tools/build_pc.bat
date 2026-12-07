@@ -21,4 +21,4 @@ if not exist "%ROOT%\app\generated\rexglue.cmake" (
 if not exist "%BUILD_DIR%\CMakeCache.txt" (
   cmake -S "%ROOT%\app" -B "%BUILD_DIR%" -G Ninja -DCMAKE_BUILD_TYPE=Release %REX_CMAKE_COMPILERS% -DREXGLUE_ENABLE_TRACY=OFF -DREXGLUE_USE_D3D12=ON -DREXGLUE_USE_VULKAN=ON "-DREXSDK_DIR=%REXSDK_DIR%" -DBANJO_RENUT_RENDERER=%RENUT% || exit /b 1
 )
-cmake --build "%BUILD_DIR%" -j 14 %*
+cmake --build "%BUILD_DIR%" -j 28 %*

@@ -13,5 +13,5 @@ rem renut-ultimate (2026-11-11, port 81; sasrt-nx's machine copies in place): th
 rem (SASRT_HOT_IN_PLACE ON, held so) and reads that form's profile, pgo-inplace\ (CMake BANJO_PGO_DIR_IN_PLACE; the
 rem configure stops while it has none). IN_PLACE=OFF, or GUARD_FORMS=ON, builds the hooked form with pgo\.
 if "%IN_PLACE%"=="" if /i not "%GUARD_FORMS%"=="ON" set "IN_PLACE=ON"
-if "%JOBS%"=="" set "JOBS=10"
+if "%JOBS%"=="" set "JOBS=28"
 call "%~dp0build_switch.bat" %*
