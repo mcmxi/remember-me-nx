@@ -19,10 +19,13 @@ set "ROOT=%~dp0.."
 if "%NVK_SDK%"=="" set "NVK_SDK=I:/x360-ports/mesa-switch/mesa-unified-install/opt/devkitpro/portlibs/switch"
 if "%BUILD_DIR%"=="" set "BUILD_DIR=%ROOT%\app\out\switch"
 if "%JOBS%"=="" set "JOBS=28"
+rem remember-me-nx: RENUT (env) = ON builds the Direct3D-level renderer and its hooks in; OFF until they are at our addresses
+rem (as tools\build_pc.bat). Without NVK (REXGLUE_SWITCH_NVK, off) the OFF build has no GPU: it runs, nothing is drawn.
+if "%RENUT%"=="" set "RENUT=OFF"
 if not exist "%BUILD_DIR%\CMakeCache.txt" (
   cmake -S "%ROOT%\app" -B "%BUILD_DIR%" -G Ninja -DCMAKE_BUILD_TYPE=Release ^
     "-DCMAKE_TOOLCHAIN_FILE=%ROOT%\tools\switch\cmake\switch-devkitA64.cmake" ^
-    "-DREXSDK_DIR=%ROOT%\sdk" "-DREXGLUE_SWITCH_NVK_SDK=%NVK_SDK%" ^
+    "-DREXSDK_DIR=%ROOT%\sdk" "-DREXGLUE_SWITCH_NVK_SDK=%NVK_SDK%" -DBANJO_RENUT_RENDERER=%RENUT% ^
     "-DPYTHON_EXECUTABLE=C:/Program Files/Python314/python.exe" "-DPython3_EXECUTABLE=C:/Program Files/Python314/python.exe" %CMAKE_EXTRA% || exit /b 1
 )
 rem renut-ultimate (2026-11-11, port 78; sasrt-nx's idea 27, its -GuardForms): GUARD_FORMS re-configures the folder only

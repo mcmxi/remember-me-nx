@@ -43,7 +43,11 @@ if(NOT REXGLUE_SWITCH_NVK AND NOT TARGET rex::nvk)
     if(EXISTS "${DEVKITPRO}/portlibs/switch/lib/libzstd.a")
         target_link_libraries(rexglue_switch_nvk INTERFACE zstd)
     endif()
-    target_link_libraries(rexglue_switch_nvk INTERFACE z nx stdc++ m)
+    # remember-me-nx: zlib the same way (switch-zlib is not installed here; nothing in the OFF build calls it).
+    if(EXISTS "${DEVKITPRO}/portlibs/switch/lib/libz.a")
+        target_link_libraries(rexglue_switch_nvk INTERFACE z)
+    endif()
+    target_link_libraries(rexglue_switch_nvk INTERFACE nx stdc++ m)
     target_link_options(rexglue_switch_nvk INTERFACE -pthread)
 endif()
 if(NOT TARGET rex::nvk)
@@ -77,7 +81,6 @@ if(NOT TARGET rexglue_switch_startup)
         "${CMAKE_CURRENT_LIST_DIR}/../src/ui/runtime_switch.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../src/ui/switch_elf_stubs.c"
         "${CMAKE_CURRENT_LIST_DIR}/../src/ui/switch_crash_hooks.c"
-        "${CMAKE_CURRENT_LIST_DIR}/../src/ui/switch_libnx_thread.c"
         # kameo-nx (2026-11-05): the NRO's code on 2 MB blocks.
         "${CMAKE_CURRENT_LIST_DIR}/../src/ui/switch_code_blocks.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../src/ui/switch_perf.cpp"
@@ -87,6 +90,12 @@ if(NOT TARGET rexglue_switch_startup)
         "${CMAKE_CURRENT_LIST_DIR}/../src/ui/switch_apm.cpp")
     if(NOT REXGLUE_SWITCH_NVK)
         target_sources(rexglue_switch_startup PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src/ui/switch_vulkan_stubs.c")
+    endif()
+    # remember-me-nx: switch_libnx_thread.c replaces thread.o of libnx 4.9.0 only (its header). libnx 4.10 and later keep
+    # the TLS slots at 0x180 already (this PC: 4.12.0), and the file does not compile with its newlib.
+    option(REXGLUE_SWITCH_LIBNX49_THREAD "Replace thread.o of libnx 4.9.0 (Horizon 21 TLS layout)" OFF)
+    if(REXGLUE_SWITCH_LIBNX49_THREAD)
+        target_sources(rexglue_switch_startup PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../src/ui/switch_libnx_thread.c")
     endif()
     # switch_perf.cpp registers every thread (the profiler needs their handles)
     # by wrapping libnx's threadCreate/threadClose, which pthread goes through.
