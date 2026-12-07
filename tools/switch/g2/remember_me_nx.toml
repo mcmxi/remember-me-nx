@@ -1,0 +1,8 @@
+# Gate 2 emulator run: playbooks\emu-run.ps1 -Nro app\out\switch\renut.nro -Name g2 -Toml <this file>
+# Kernel calls in the log (NtCreateFile paths) without tracing everything else. No GPU: gpu_plugin stays empty.
+log_noisy = true
+log_file_writer = false
+log_max_file_size_mb = 100
+
+[log.levels]
+krnl = "trace"
