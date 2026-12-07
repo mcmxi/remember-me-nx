@@ -19,7 +19,6 @@
 #include "renut_engine/Fps.h"
 #include "renut_engine/hooks.h"
 #include "renut_engine/dlc_install.h"
-#include "asura_startup_overlay.h"
 #include "profiler/profiler.h"
 #include "profiler/profiler_overlay.h"
 #include "game_menu.h"
@@ -51,9 +50,6 @@ void Enable();
 #include <string>
 
 // Asura's Wrath integration
-#include "game/frame_rate.h"
-#include "game/skip_intro.h"
-#include "input/pad_remap.h"
 
 REXCVAR_DECLARE(bool, banjo_show_fps);
 
@@ -114,21 +110,13 @@ public:
         drawer->AddDialog(profiler_dialog_.get());
         game_menu_ = std::make_unique<blur::GameMenuDialog>(drawer, config_path(), [this] { return runtime(); },
                                                             [this] { return immediate_drawer(); });
-        startup_dialog_ = std::make_unique<asura::AsuraStartupDialog>(
-            drawer, [this] { return immediate_drawer(); });
 #if !REX_PLATFORM_SWITCH
         path_wizard_ = new PathSetupWizard(drawer);
         drawer->AddDialog(path_wizard_);
-
-        mnk_dialog_ = std::make_unique<MnkControlsDialog>(drawer);
-        drawer->AddDialog(mnk_dialog_.get());
-        renut::mnk::AttachWindow(window());
 #endif
     }
 
     void OnPreSetup(rex::RuntimeConfig& config) override {
-        // Asura's Wrath controller input system with pad remapping
-        config.input_factory = [](bool tool_mode) { return asura::input::CreateInputSystem(tool_mode); };
 
         banjo::ApplyMasterSwitches();
 #if REX_PLATFORM_SWITCH
@@ -272,10 +260,6 @@ public:
     }
 
     void OnShutdown() override {
-        if (startup_dialog_) {
-            startup_dialog_->Stop();
-            startup_dialog_.reset();
-        }
 #if BANJO_RENUT_RENDERER
         if (banjo::renut_gpu::Active()) renut::gpu::ShutdownRenderer();
 #endif
@@ -396,15 +380,6 @@ public:
         std::function<void(rex::PathConfig)> resume) override
     {
         StartRenutRenderer();
-        if (startup_dialog_) {
-            startup_dialog_->Begin(defaults, [this, resume](rex::PathConfig resolved) {
-                renut::dlc::SetUserDataRoot(resolved.user_data_root);
-                app_context().CallInUIThreadDeferred([resume, resolved = std::move(resolved)]() mutable {
-                    resume(std::move(resolved));
-                });
-            });
-            return std::nullopt;
-        }
         return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));
     }
 #endif
@@ -419,5 +394,4 @@ private:
     std::unique_ptr<FpsOverlayDialog> fps_dialog_;
     std::unique_ptr<ProfilerOverlayDialog> profiler_dialog_;
     std::unique_ptr<blur::GameMenuDialog> game_menu_;
-    std::unique_ptr<asura::AsuraStartupDialog> startup_dialog_;
 };
