@@ -1,0 +1,2 @@
+# asura-nx: localized hot function list (tools/localize_native.py --list).
+# Intentionally empty; hot functions are tracked automatically in localized_bulk.txt.

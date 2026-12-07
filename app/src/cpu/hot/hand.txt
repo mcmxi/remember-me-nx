@@ -1,0 +1,2 @@
+# asura-nx: hand-written native list (tools/localize_native.py).
+# Empty (runtime C hooks memcpy/memset are in asura_keys.cpp).

@@ -1,0 +1,36 @@
+# asura-nx: clean Asura's Wrath codegen configuration (no Katamari addresses).
+includes = [
+  "config/asurawrath_funcs.toml",
+  "config/renut_hooks.toml",
+  "overrides.toml",
+]
+
+cr_as_local = true
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+skip_msr = true
+dform_disp_split = true
+fctiwz_inline = true
+fcti_inline = true
+dcbt_prefetch = true
+rotate_word_shifts = true
+fp_compares_modeless = true
+fp_mode_lookahead = true
+fp_mode_lookahead_past_branch = true
+fp_copy_pairs = true
+fp_copy_forwarding = true
+div_inline = true
+fp_moves_modeless = true
+
+non_volatile_as_local = true
+non_volatile_as_local_keep = ["v64-v127"]
+elide_lr_stores = true
+non_argument_as_local = true
+non_argument_as_local_keep = [
+  0x82B59834,
+  0x82B90438,
+  0x82B904F0,
+  0x82C31368,
+  0x82DC2510,
+]
