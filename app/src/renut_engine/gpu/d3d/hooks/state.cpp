@@ -379,142 +379,142 @@ bool AnswerOcclusionQuery(u32 query) {
   }                                                                                                               \
   BANJO_RENUT_HOOK(subroutine, renut_query_get_data_##subroutine)
 
-// Render states, by their index in Asura's Wrath's table (0x831FE158).
-BANJO_RENUT_HOOK(sub_829923F8, SetRenderStateHook<10>);
-BANJO_RENUT_HOOK(sub_82992468, SetRenderStateHook<11>);
-BANJO_RENUT_HOOK(sub_82992438, SetRenderStateHook<12>);
-BANJO_RENUT_HOOK(sub_82991CF0, SetRenderStateHook<13>);
-BANJO_RENUT_HOOK(sub_82991CC0, SetRenderStateHook<14>);
-BANJO_RENUT_HOOK(sub_82991D58, SetRenderStateHook<15>);
-BANJO_RENUT_HOOK(sub_829920E8, SetRenderStateHook<16>);
-BANJO_RENUT_HOOK(sub_82992210, SetRenderStateHook<17>);
-BANJO_RENUT_HOOK(sub_82991E78, SetRenderStateHook<18>);
-BANJO_RENUT_HOOK(sub_82991F08, SetRenderStateHook<19>);
-BANJO_RENUT_HOOK(sub_82991DE8, SetRenderStateHook<20>);
-BANJO_RENUT_HOOK(sub_82992008, SetRenderStateHook<21>);
-BANJO_RENUT_HOOK(sub_82992078, SetRenderStateHook<22>);
-BANJO_RENUT_HOOK(sub_82991F98, SetRenderStateHook<23>);
-BANJO_RENUT_HOOK(sub_82991D20, SetRenderStateHook<24>);
-BANJO_RENUT_HOOK(sub_82992180, SetRenderStateHook<25>);
-BANJO_RENUT_HOOK(sub_829921E0, SetRenderStateHook<26>);
-BANJO_RENUT_HOOK(sub_829924A0, SetRenderStateHook<27>);
-BANJO_RENUT_HOOK(sub_829924E0, SetRenderStateHook<28>);
-BANJO_RENUT_HOOK(sub_82992548, SetRenderStateHook<29>);
-BANJO_RENUT_HOOK(sub_82992580, SetRenderStateHook<30>);
-BANJO_RENUT_HOOK(sub_829925B8, SetRenderStateHook<31>);
-BANJO_RENUT_HOOK(sub_82992518, SetRenderStateHook<32>);
-BANJO_RENUT_HOOK(sub_829926B8, SetRenderStateHook<33>);
-BANJO_RENUT_HOOK(sub_829926D8, SetRenderStateHook<34>);
-BANJO_RENUT_HOOK(sub_829926F8, SetRenderStateHook<35>);
-BANJO_RENUT_HOOK(sub_82992618, SetRenderStateHook<36>);
-BANJO_RENUT_HOOK(sub_82992650, SetRenderStateHook<37>);
-BANJO_RENUT_HOOK(sub_82992688, SetRenderStateHook<38>);
-BANJO_RENUT_HOOK(sub_829925E8, SetRenderStateHook<39>);
-BANJO_RENUT_HOOK(sub_82992718, SetRenderStateHook<40>);
-BANJO_RENUT_HOOK(sub_82992738, SetRenderStateHook<41>);
-BANJO_RENUT_HOOK(sub_82992758, SetRenderStateHook<42>);
-BANJO_RENUT_HOOK(sub_82992778, SetRenderStateHook<43>);
-BANJO_RENUT_HOOK(sub_82992AC0, SetRenderStateHook<44>);
-BANJO_RENUT_HOOK(sub_82992B20, SetRenderStateHook<45>);
-BANJO_RENUT_HOOK(sub_82992AB0, SetRenderStateHook<46>);
-BANJO_RENUT_HOOK(sub_82992B78, SetRenderStateHook<47>);
-BANJO_RENUT_HOOK(sub_82992960, SetRenderStateHook<48>);
-BANJO_RENUT_HOOK(sub_82992990, SetRenderStateHook<49>);
-BANJO_RENUT_HOOK(sub_829927D0, SetRenderStateHook<50>);
-BANJO_RENUT_HOOK(sub_829927E8, SetRenderStateHook<51>);
-BANJO_RENUT_HOOK(sub_829928B0, SetRenderStateHook<52>);
-BANJO_RENUT_HOOK(sub_829929B0, SetRenderStateHook<53>);
-BANJO_RENUT_HOOK(sub_829929F0, SetRenderStateHook<54>);
-BANJO_RENUT_HOOK(sub_82992A30, SetRenderStateHook<55>);
-BANJO_RENUT_HOOK(sub_82992A70, SetRenderStateHook<56>);
-BANJO_RENUT_HOOK(sub_82993250, SetRenderStateHook<57>);
-BANJO_RENUT_HOOK(sub_829931E0, SetRenderStateHook<58>);
-BANJO_RENUT_HOOK(sub_82993218, SetRenderStateHook<59>);
-BANJO_RENUT_HOOK(sub_82992BD0, SetRenderStateHook<60>);
-BANJO_RENUT_HOOK(sub_82992BF0, SetRenderStateHook<61>);
-BANJO_RENUT_HOOK(sub_82992C18, SetRenderStateHook<62>);
-BANJO_RENUT_HOOK(sub_82992C40, SetRenderStateHook<63>);
-BANJO_RENUT_HOOK(sub_82992C68, SetRenderStateHook<64>);
-BANJO_RENUT_HOOK(sub_82992C90, SetRenderStateHook<65>);
-BANJO_RENUT_HOOK(sub_82992CB8, SetRenderStateHook<66>);
-BANJO_RENUT_HOOK(sub_82992CE0, SetRenderStateHook<67>);
-BANJO_RENUT_HOOK(sub_82992D00, SetRenderStateHook<68>);
-BANJO_RENUT_HOOK(sub_82992D20, SetRenderStateHook<69>);
-BANJO_RENUT_HOOK(sub_82992D48, SetRenderStateHook<70>);
-BANJO_RENUT_HOOK(sub_82992D70, SetRenderStateHook<71>);
-BANJO_RENUT_HOOK(sub_82992D98, SetRenderStateHook<72>);
-BANJO_RENUT_HOOK(sub_82992DC0, SetRenderStateHook<73>);
-BANJO_RENUT_HOOK(sub_82992DE8, SetRenderStateHook<74>);
-BANJO_RENUT_HOOK(sub_82992E10, SetRenderStateHook<75>);
-BANJO_RENUT_HOOK(sub_82992F30, SetRenderStateHook<76>);
-BANJO_RENUT_HOOK(sub_82992F80, SetRenderStateHook<77>);
-BANJO_RENUT_HOOK(sub_82993018, SetRenderStateHook<78>);
-BANJO_RENUT_HOOK(sub_829930B0, SetRenderStateHook<79>);
-BANJO_RENUT_HOOK(sub_82993148, SetRenderStateHook<80>);
-BANJO_RENUT_HOOK(sub_82993288, SetRenderStateHook<81>);
-BANJO_RENUT_HOOK(sub_829932C0, SetRenderStateHook<82>);
-BANJO_RENUT_HOOK(sub_829932F0, SetRenderStateHook<83>);
-BANJO_RENUT_HOOK(sub_82993318, SetRenderStateHook<84>);
-BANJO_RENUT_HOOK(sub_82993348, SetRenderStateHook<85>);
-BANJO_RENUT_HOOK(sub_82993370, SetRenderStateHook<86>);
-BANJO_RENUT_HOOK(sub_829933A0, SetRenderStateHook<87>);
-BANJO_RENUT_HOOK(sub_829933D0, SetRenderStateHook<88>);
-BANJO_RENUT_HOOK(sub_829933F8, SetRenderStateHook<89>);
-BANJO_RENUT_HOOK(sub_829934C0, SetRenderStateHook<90>);
-BANJO_RENUT_HOOK(sub_829934F0, SetRenderStateHook<91>);
-BANJO_RENUT_HOOK(sub_82993520, SetRenderStateHook<92>);
-BANJO_RENUT_HOOK(sub_82993550, SetRenderStateHook<93>);
-BANJO_RENUT_HOOK(sub_82993570, SetRenderStateHook<94>);
-BANJO_RENUT_HOOK(sub_82993580, SetRenderStateHook<95>);
-BANJO_RENUT_HOOK(sub_82993428, SetRenderStateHook<96>);
-BANJO_RENUT_HOOK(sub_82993458, SetRenderStateHook<97>);
-BANJO_RENUT_HOOK(sub_82992318, SetRenderStateHook<98>);
-BANJO_RENUT_HOOK(sub_82992350, SetRenderStateHook<99>);
-BANJO_RENUT_HOOK(sub_829923C8, SetRenderStateHook<100>);
+// Render states, by their index in Remember Me's table (0x839E8248).
+BANJO_RENUT_HOOK(sub_82C4D678, SetRenderStateHook<10>);
+BANJO_RENUT_HOOK(sub_82C4D6E8, SetRenderStateHook<11>);
+BANJO_RENUT_HOOK(sub_82C4D6B8, SetRenderStateHook<12>);
+BANJO_RENUT_HOOK(sub_82C4CF70, SetRenderStateHook<13>);
+BANJO_RENUT_HOOK(sub_82C4CF40, SetRenderStateHook<14>);
+BANJO_RENUT_HOOK(sub_82C4CFD8, SetRenderStateHook<15>);
+BANJO_RENUT_HOOK(sub_82C4D368, SetRenderStateHook<16>);
+BANJO_RENUT_HOOK(sub_82C4D490, SetRenderStateHook<17>);
+BANJO_RENUT_HOOK(sub_82C4D0F8, SetRenderStateHook<18>);
+BANJO_RENUT_HOOK(sub_82C4D188, SetRenderStateHook<19>);
+BANJO_RENUT_HOOK(sub_82C4D068, SetRenderStateHook<20>);
+BANJO_RENUT_HOOK(sub_82C4D288, SetRenderStateHook<21>);
+BANJO_RENUT_HOOK(sub_82C4D2F8, SetRenderStateHook<22>);
+BANJO_RENUT_HOOK(sub_82C4D218, SetRenderStateHook<23>);
+BANJO_RENUT_HOOK(sub_82C4CFA0, SetRenderStateHook<24>);
+BANJO_RENUT_HOOK(sub_82C4D400, SetRenderStateHook<25>);
+BANJO_RENUT_HOOK(sub_82C4D460, SetRenderStateHook<26>);
+BANJO_RENUT_HOOK(sub_82C4D720, SetRenderStateHook<27>);
+BANJO_RENUT_HOOK(sub_82C4D760, SetRenderStateHook<28>);
+BANJO_RENUT_HOOK(sub_82C4D7C8, SetRenderStateHook<29>);
+BANJO_RENUT_HOOK(sub_82C4D800, SetRenderStateHook<30>);
+BANJO_RENUT_HOOK(sub_82C4D838, SetRenderStateHook<31>);
+BANJO_RENUT_HOOK(sub_82C4D798, SetRenderStateHook<32>);
+BANJO_RENUT_HOOK(sub_82C4D938, SetRenderStateHook<33>);
+BANJO_RENUT_HOOK(sub_82C4D958, SetRenderStateHook<34>);
+BANJO_RENUT_HOOK(sub_82C4D978, SetRenderStateHook<35>);
+BANJO_RENUT_HOOK(sub_82C4D898, SetRenderStateHook<36>);
+BANJO_RENUT_HOOK(sub_82C4D8D0, SetRenderStateHook<37>);
+BANJO_RENUT_HOOK(sub_82C4D908, SetRenderStateHook<38>);
+BANJO_RENUT_HOOK(sub_82C4D868, SetRenderStateHook<39>);
+BANJO_RENUT_HOOK(sub_82C4D998, SetRenderStateHook<40>);
+BANJO_RENUT_HOOK(sub_82C4D9B8, SetRenderStateHook<41>);
+BANJO_RENUT_HOOK(sub_82C4D9D8, SetRenderStateHook<42>);
+BANJO_RENUT_HOOK(sub_82C4D9F8, SetRenderStateHook<43>);
+BANJO_RENUT_HOOK(sub_82C4DD40, SetRenderStateHook<44>);
+BANJO_RENUT_HOOK(sub_82C4DDA0, SetRenderStateHook<45>);
+BANJO_RENUT_HOOK(sub_82C4DD30, SetRenderStateHook<46>);
+BANJO_RENUT_HOOK(sub_82C4DDF8, SetRenderStateHook<47>);
+BANJO_RENUT_HOOK(sub_82C4DBE0, SetRenderStateHook<48>);
+BANJO_RENUT_HOOK(sub_82C4DC10, SetRenderStateHook<49>);
+BANJO_RENUT_HOOK(sub_82C4DA50, SetRenderStateHook<50>);
+BANJO_RENUT_HOOK(sub_82C4DA68, SetRenderStateHook<51>);
+BANJO_RENUT_HOOK(sub_82C4DB30, SetRenderStateHook<52>);
+BANJO_RENUT_HOOK(sub_82C4DC30, SetRenderStateHook<53>);
+BANJO_RENUT_HOOK(sub_82C4DC70, SetRenderStateHook<54>);
+BANJO_RENUT_HOOK(sub_82C4DCB0, SetRenderStateHook<55>);
+BANJO_RENUT_HOOK(sub_82C4DCF0, SetRenderStateHook<56>);
+BANJO_RENUT_HOOK(sub_82C4E4D0, SetRenderStateHook<57>);
+BANJO_RENUT_HOOK(sub_82C4E460, SetRenderStateHook<58>);
+BANJO_RENUT_HOOK(sub_82C4E498, SetRenderStateHook<59>);
+BANJO_RENUT_HOOK(sub_82C4DE50, SetRenderStateHook<60>);
+BANJO_RENUT_HOOK(sub_82C4DE70, SetRenderStateHook<61>);
+BANJO_RENUT_HOOK(sub_82C4DE98, SetRenderStateHook<62>);
+BANJO_RENUT_HOOK(sub_82C4DEC0, SetRenderStateHook<63>);
+BANJO_RENUT_HOOK(sub_82C4DEE8, SetRenderStateHook<64>);
+BANJO_RENUT_HOOK(sub_82C4DF10, SetRenderStateHook<65>);
+BANJO_RENUT_HOOK(sub_82C4DF38, SetRenderStateHook<66>);
+BANJO_RENUT_HOOK(sub_82C4DF60, SetRenderStateHook<67>);
+BANJO_RENUT_HOOK(sub_82C4DF80, SetRenderStateHook<68>);
+BANJO_RENUT_HOOK(sub_82C4DFA0, SetRenderStateHook<69>);
+BANJO_RENUT_HOOK(sub_82C4DFC8, SetRenderStateHook<70>);
+BANJO_RENUT_HOOK(sub_82C4DFF0, SetRenderStateHook<71>);
+BANJO_RENUT_HOOK(sub_82C4E018, SetRenderStateHook<72>);
+BANJO_RENUT_HOOK(sub_82C4E040, SetRenderStateHook<73>);
+BANJO_RENUT_HOOK(sub_82C4E068, SetRenderStateHook<74>);
+BANJO_RENUT_HOOK(sub_82C4E090, SetRenderStateHook<75>);
+BANJO_RENUT_HOOK(sub_82C4E1B0, SetRenderStateHook<76>);
+BANJO_RENUT_HOOK(sub_82C4E200, SetRenderStateHook<77>);
+BANJO_RENUT_HOOK(sub_82C4E298, SetRenderStateHook<78>);
+BANJO_RENUT_HOOK(sub_82C4E330, SetRenderStateHook<79>);
+BANJO_RENUT_HOOK(sub_82C4E3C8, SetRenderStateHook<80>);
+BANJO_RENUT_HOOK(sub_82C4E508, SetRenderStateHook<81>);
+BANJO_RENUT_HOOK(sub_82C4E540, SetRenderStateHook<82>);
+BANJO_RENUT_HOOK(sub_82C4E570, SetRenderStateHook<83>);
+BANJO_RENUT_HOOK(sub_82C4E598, SetRenderStateHook<84>);
+BANJO_RENUT_HOOK(sub_82C4E5C8, SetRenderStateHook<85>);
+BANJO_RENUT_HOOK(sub_82C4E5F0, SetRenderStateHook<86>);
+BANJO_RENUT_HOOK(sub_82C4E620, SetRenderStateHook<87>);
+BANJO_RENUT_HOOK(sub_82C4E650, SetRenderStateHook<88>);
+BANJO_RENUT_HOOK(sub_82C4E678, SetRenderStateHook<89>);
+BANJO_RENUT_HOOK(sub_82C4E740, SetRenderStateHook<90>);
+BANJO_RENUT_HOOK(sub_82C4E770, SetRenderStateHook<91>);
+BANJO_RENUT_HOOK(sub_82C4E7A0, SetRenderStateHook<92>);
+BANJO_RENUT_HOOK(sub_82C4E7D0, SetRenderStateHook<93>);
+BANJO_RENUT_HOOK(sub_82C4E7F0, SetRenderStateHook<94>);
+BANJO_RENUT_HOOK(sub_82C4E800, SetRenderStateHook<95>);
+BANJO_RENUT_HOOK(sub_82C4E6A8, SetRenderStateHook<96>);
+BANJO_RENUT_HOOK(sub_82C4E6D8, SetRenderStateHook<97>);
+BANJO_RENUT_HOOK(sub_82C4D598, SetRenderStateHook<98>);
+BANJO_RENUT_HOOK(sub_82C4D5D0, SetRenderStateHook<99>);
+BANJO_RENUT_HOOK(sub_82C4D648, SetRenderStateHook<100>);
 
-// Sampler states, by their index in Asura's Wrath's table (0x831FE618).
-BANJO_RENUT_HOOK(sub_82993D20, SetSamplerStateHook<0>);
-BANJO_RENUT_HOOK(sub_82993D70, SetSamplerStateHook<1>);
-BANJO_RENUT_HOOK(sub_82993DC0, SetSamplerStateHook<2>);
-BANJO_RENUT_HOOK(sub_82993CB0, SetSamplerStateHook<3>);
-BANJO_RENUT_HOOK(sub_82993748, SetSamplerStateHook<4>);
-BANJO_RENUT_HOOK(sub_829935A0, SetSamplerStateHook<5>);
-BANJO_RENUT_HOOK(sub_829938E8, SetSamplerStateHook<6>);
-BANJO_RENUT_HOOK(sub_82993B08, SetSamplerStateHook<7>);
-BANJO_RENUT_HOOK(sub_82993BB0, SetSamplerStateHook<8>);
-BANJO_RENUT_HOOK(sub_829939E8, SetSamplerStateHook<9>);
-BANJO_RENUT_HOOK(sub_82993848, SetSamplerStateHook<10>);
-BANJO_RENUT_HOOK(sub_829936A0, SetSamplerStateHook<11>);
-BANJO_RENUT_HOOK(sub_82993940, SetSamplerStateHook<12>);
-BANJO_RENUT_HOOK(sub_82993C30, SetSamplerStateHook<13>);
-BANJO_RENUT_HOOK(sub_82993E10, SetSamplerStateHook<14>);
-BANJO_RENUT_HOOK(sub_82993A60, SetSamplerStateHook<15>);
-BANJO_RENUT_HOOK(sub_82993E68, SetSamplerStateHook<16>);
-BANJO_RENUT_HOOK(sub_82993EC0, SetSamplerStateHook<17>);
-BANJO_RENUT_HOOK(sub_82993F18, SetSamplerStateHook<18>);
-BANJO_RENUT_HOOK(sub_82993F70, SetSamplerStateHook<19>);
+// Sampler states, by their index in Remember Me's table (0x839E8708).
+BANJO_RENUT_HOOK(sub_82C4EFA0, SetSamplerStateHook<0>);
+BANJO_RENUT_HOOK(sub_82C4EFF0, SetSamplerStateHook<1>);
+BANJO_RENUT_HOOK(sub_82C4F040, SetSamplerStateHook<2>);
+BANJO_RENUT_HOOK(sub_82C4EF30, SetSamplerStateHook<3>);
+BANJO_RENUT_HOOK(sub_82C4E9C8, SetSamplerStateHook<4>);
+BANJO_RENUT_HOOK(sub_82C4E820, SetSamplerStateHook<5>);
+BANJO_RENUT_HOOK(sub_82C4EB68, SetSamplerStateHook<6>);
+BANJO_RENUT_HOOK(sub_82C4ED88, SetSamplerStateHook<7>);
+BANJO_RENUT_HOOK(sub_82C4EE30, SetSamplerStateHook<8>);
+BANJO_RENUT_HOOK(sub_82C4EC68, SetSamplerStateHook<9>);
+BANJO_RENUT_HOOK(sub_82C4EAC8, SetSamplerStateHook<10>);
+BANJO_RENUT_HOOK(sub_82C4E920, SetSamplerStateHook<11>);
+BANJO_RENUT_HOOK(sub_82C4EBC0, SetSamplerStateHook<12>);
+BANJO_RENUT_HOOK(sub_82C4EEB0, SetSamplerStateHook<13>);
+BANJO_RENUT_HOOK(sub_82C4F090, SetSamplerStateHook<14>);
+BANJO_RENUT_HOOK(sub_82C4ECE0, SetSamplerStateHook<15>);
+BANJO_RENUT_HOOK(sub_82C4F0E8, SetSamplerStateHook<16>);
+BANJO_RENUT_HOOK(sub_82C4F140, SetSamplerStateHook<17>);
+BANJO_RENUT_HOOK(sub_82C4F198, SetSamplerStateHook<18>);
+BANJO_RENUT_HOOK(sub_82C4F1F0, SetSamplerStateHook<19>);
 
-BANJO_RENUT_HOOK(sub_829969D0, D3DDevice_SetTexture_hook);  // D3DDevice_SetTexture
+BANJO_RENUT_HOOK(sub_82C4C6B0, D3DDevice_SetTexture_hook);  // D3DDevice_SetTexture
 BANJO_RENUT_UNHOOKED_HOOK(sub_824A3D40, D3DDevice_SetTexture_hook);
-BANJO_RENUT_HOOK(sub_82994148, D3DDevice_SetStreamSource_hook);  // D3DDevice_SetStreamSource
-BANJO_RENUT_HOOK(sub_82994268, D3DDevice_SetIndices_hook);  // D3DDevice_SetIndices
+BANJO_RENUT_HOOK(sub_82C4F3C8, D3DDevice_SetStreamSource_hook);  // D3DDevice_SetStreamSource
+BANJO_RENUT_HOOK(sub_82C4F4E8, D3DDevice_SetIndices_hook);  // D3DDevice_SetIndices
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D4B48, D3DDevice_SetVertexDeclaration_hook);
-BANJO_RENUT_HOOK(sub_829940C8, D3DDevice_SetViewport_hook);  // D3DDevice_SetViewport
-BANJO_RENUT_HOOK(sub_82991A60, D3D_SetViewport_hook);  // D3D_SetViewport
-BANJO_RENUT_HOOK(sub_82993FD0, D3DDevice_SetScissorRect_hook);  // D3DDevice_SetScissorRect
-BANJO_RENUT_HOOK(sub_82991778, D3D_SetSurfaceClip_hook);  // D3D_SetSurfaceClip
-BANJO_RENUT_HOOK(sub_829942F8, D3DDevice_SetRenderTarget_hook);  // D3DDevice_SetRenderTarget
-BANJO_RENUT_HOOK(sub_82994688, D3DDevice_SetDepthStencilSurface_hook);  // D3DDevice_SetDepthStencilSurface
-BANJO_RENUT_HOOK(sub_829916E8, D3D_SetSurfaceInfo_hook);  // D3D_SetSurfaceInfo
+BANJO_RENUT_HOOK(sub_82C4F348, D3DDevice_SetViewport_hook);  // D3DDevice_SetViewport
+BANJO_RENUT_HOOK(sub_82C4CCE0, D3D_SetViewport_hook);  // D3D_SetViewport
+BANJO_RENUT_HOOK(sub_82C4F250, D3DDevice_SetScissorRect_hook);  // D3DDevice_SetScissorRect
+BANJO_RENUT_HOOK(sub_82C4C9F8, D3D_SetSurfaceClip_hook);  // D3D_SetSurfaceClip
+BANJO_RENUT_HOOK(sub_82C4F578, D3DDevice_SetRenderTarget_hook);  // D3DDevice_SetRenderTarget
+BANJO_RENUT_HOOK(sub_82C4F908, D3DDevice_SetDepthStencilSurface_hook);  // D3DDevice_SetDepthStencilSurface
+BANJO_RENUT_HOOK(sub_82C4C968, D3D_SetSurfaceInfo_hook);  // D3D_SetSurfaceInfo
 BANJO_RENUT_UNHOOKED_HOOK(sub_824EFA58, D3DDevice_SetPredication_hook);
 BANJO_RENUT_UNHOOKED_HOOK_SHARED(sub_826411C0, D3DDevice_SetCommandBufferPredication_hook);
-BANJO_RENUT_HOOK(sub_8299EB08, D3DDevice_SetShaderGPRAllocation_hook);  // D3DDevice_SetShaderGPRAllocation
-BANJO_RENUT_HOOK(sub_8299E1D8, D3D_CleanupGprAllocationSetup_hook);  // D3D_CleanupGprAllocationSetup
-BANJO_RENUT_HOOK(sub_8299FE48, D3DDevice_SetScreenExtentQueryMode_hook);  // D3DDevice_SetScreenExtentQueryMode
+BANJO_RENUT_HOOK(sub_82C59350, D3DDevice_SetShaderGPRAllocation_hook);  // D3DDevice_SetShaderGPRAllocation
+BANJO_RENUT_HOOK(sub_82C58A20, D3D_CleanupGprAllocationSetup_hook);  // D3D_CleanupGprAllocationSetup
+BANJO_RENUT_HOOK(sub_82C5A690, D3DDevice_SetScreenExtentQueryMode_hook);  // D3DDevice_SetScreenExtentQueryMode
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D0488, D3DDevice_UnsetAll_hook);
-BANJO_RENUT_UNHOOKED_HOOK(sub_829913F8, D3D_ResetAllState_hook);  // D3D_ResetAllState (label inside sub_829911F8)
-BANJO_RENUT_HOOK(sub_8299F228, D3D_InvalidateConstants_hook);  // D3D_InvalidateConstants
-BANJO_RENUT_HOOK(sub_82998650, D3DDevice_BlockUntilIdle_hook);  // D3DDevice_BlockUntilIdle
+BANJO_RENUT_UNHOOKED_HOOK(sub_82C4A670, D3D_ResetAllState_hook);  // D3D_ResetAllState (label inside sub_82C4A470)
+BANJO_RENUT_HOOK(sub_82C59A70, D3D_InvalidateConstants_hook);  // D3D_InvalidateConstants
+BANJO_RENUT_HOOK(sub_82C52F18, D3DDevice_BlockUntilIdle_hook);  // D3DDevice_BlockUntilIdle
 BANJO_RENUT_UNHOOKED_HOOK(sub_82636EC8, D3DDevice_SetRenderTarget_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_82636ED0, D3DDevice_GetRenderTarget_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_82636F10, D3DDevice_GetDepthStencilSurface_hook);
@@ -527,123 +527,123 @@ BANJO_RENUT_UNHOOKED_HOOK(sub_824D44D0, D3DDevice_SetPixelShaderConstantB_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_826374B0, D3DDevice_SetVertexShaderConstantI_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_82637500, D3DDevice_SetPixelShaderConstantI_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263ED90, D3DDevice_EndIndexedVertices_hook);
-// Asura's Wrath D3DQuery_GetData (sub_8299FAE8: r3 = query, r4 = data):
-BANJO_RENUT_HOOK_RAW(sub_8299FAE8) {
+// Remember Me's D3DQuery_GetData (sub_82C5A330: r3 = query, r4 = data):
+BANJO_RENUT_HOOK_RAW(sub_82C5A330) {
   ::renut::gpu::native::AnswerOcclusionQuery(ctx.r3.u32);
-  __imp__sub_8299FAE8(ctx, base);
+  __imp__sub_82C5A330(ctx, base);
 }
 
-// Render state getters (0x831FE158, field 0).
-BANJO_RENUT_HOOK(sub_82992430, GetRenderStateHook<10>);
-BANJO_RENUT_HOOK(sub_82992490, GetRenderStateHook<11>);
-BANJO_RENUT_HOOK(sub_82992458, GetRenderStateHook<12>);
-BANJO_RENUT_HOOK(sub_82991D10, GetRenderStateHook<13>);
-BANJO_RENUT_HOOK(sub_82991CE0, GetRenderStateHook<14>);
-BANJO_RENUT_HOOK(sub_82991DD8, GetRenderStateHook<15>);
-BANJO_RENUT_HOOK(sub_82992170, GetRenderStateHook<16>);
-BANJO_RENUT_HOOK(sub_829922A8, GetRenderStateHook<17>);
-BANJO_RENUT_HOOK(sub_82991EF8, GetRenderStateHook<18>);
-BANJO_RENUT_HOOK(sub_82991F88, GetRenderStateHook<19>);
-BANJO_RENUT_HOOK(sub_82991E68, GetRenderStateHook<20>);
-BANJO_RENUT_HOOK(sub_82992068, GetRenderStateHook<21>);
-BANJO_RENUT_HOOK(sub_829920D8, GetRenderStateHook<22>);
-BANJO_RENUT_HOOK(sub_82991FF8, GetRenderStateHook<23>);
-BANJO_RENUT_HOOK(sub_82991D48, GetRenderStateHook<24>);
-BANJO_RENUT_HOOK(sub_829921B8, GetRenderStateHook<25>);
-BANJO_RENUT_HOOK(sub_82992200, GetRenderStateHook<26>);
-BANJO_RENUT_HOOK(sub_829924D8, GetRenderStateHook<27>);
-BANJO_RENUT_HOOK(sub_82992508, GetRenderStateHook<28>);
-BANJO_RENUT_HOOK(sub_82992570, GetRenderStateHook<29>);
-BANJO_RENUT_HOOK(sub_829925A8, GetRenderStateHook<30>);
-BANJO_RENUT_HOOK(sub_829925D8, GetRenderStateHook<31>);
-BANJO_RENUT_HOOK(sub_82992538, GetRenderStateHook<32>);
-BANJO_RENUT_HOOK(sub_829926D0, GetRenderStateHook<33>);
-BANJO_RENUT_HOOK(sub_829926F0, GetRenderStateHook<34>);
-BANJO_RENUT_HOOK(sub_82992710, GetRenderStateHook<35>);
-BANJO_RENUT_HOOK(sub_82992640, GetRenderStateHook<36>);
-BANJO_RENUT_HOOK(sub_82992678, GetRenderStateHook<37>);
-BANJO_RENUT_HOOK(sub_829926A8, GetRenderStateHook<38>);
-BANJO_RENUT_HOOK(sub_82992608, GetRenderStateHook<39>);
-BANJO_RENUT_HOOK(sub_82992730, GetRenderStateHook<40>);
-BANJO_RENUT_HOOK(sub_82992750, GetRenderStateHook<41>);
-BANJO_RENUT_HOOK(sub_82992770, GetRenderStateHook<42>);
-BANJO_RENUT_HOOK(sub_829927C0, GetRenderStateHook<43>);
-BANJO_RENUT_HOOK(sub_82992B10, GetRenderStateHook<44>);
-BANJO_RENUT_HOOK(sub_82992B68, GetRenderStateHook<45>);
-BANJO_RENUT_HOOK(sub_82992AB8, GetRenderStateHook<46>);
-BANJO_RENUT_HOOK(sub_82992BC0, GetRenderStateHook<47>);
-BANJO_RENUT_HOOK(sub_82992980, GetRenderStateHook<48>);
-BANJO_RENUT_HOOK(sub_829929A8, GetRenderStateHook<49>);
-BANJO_RENUT_HOOK(sub_829927E0, GetRenderStateHook<50>);
-BANJO_RENUT_HOOK(sub_82992890, GetRenderStateHook<51>);
-BANJO_RENUT_HOOK(sub_82992950, GetRenderStateHook<52>);
-BANJO_RENUT_HOOK(sub_829929E8, GetRenderStateHook<53>);
-BANJO_RENUT_HOOK(sub_82992A28, GetRenderStateHook<54>);
-BANJO_RENUT_HOOK(sub_82992A68, GetRenderStateHook<55>);
-BANJO_RENUT_HOOK(sub_82992AA8, GetRenderStateHook<56>);
-BANJO_RENUT_HOOK(sub_82993278, GetRenderStateHook<57>);
-BANJO_RENUT_HOOK(sub_82993208, GetRenderStateHook<58>);
-BANJO_RENUT_HOOK(sub_82993240, GetRenderStateHook<59>);
-BANJO_RENUT_HOOK(sub_82992E30, GetRenderStateHook<60>);
-BANJO_RENUT_HOOK(sub_82992E40, GetRenderStateHook<61>);
-BANJO_RENUT_HOOK(sub_82992E50, GetRenderStateHook<62>);
-BANJO_RENUT_HOOK(sub_82992E60, GetRenderStateHook<63>);
-BANJO_RENUT_HOOK(sub_82992E70, GetRenderStateHook<64>);
-BANJO_RENUT_HOOK(sub_82992E80, GetRenderStateHook<65>);
-BANJO_RENUT_HOOK(sub_82992E90, GetRenderStateHook<66>);
-BANJO_RENUT_HOOK(sub_82992EA0, GetRenderStateHook<67>);
-BANJO_RENUT_HOOK(sub_82992EB0, GetRenderStateHook<68>);
-BANJO_RENUT_HOOK(sub_82992EC0, GetRenderStateHook<69>);
-BANJO_RENUT_HOOK(sub_82992ED0, GetRenderStateHook<70>);
-BANJO_RENUT_HOOK(sub_82992EE0, GetRenderStateHook<71>);
-BANJO_RENUT_HOOK(sub_82992EF0, GetRenderStateHook<72>);
-BANJO_RENUT_HOOK(sub_82992F00, GetRenderStateHook<73>);
-BANJO_RENUT_HOOK(sub_82992F10, GetRenderStateHook<74>);
-BANJO_RENUT_HOOK(sub_82992F20, GetRenderStateHook<75>);
-BANJO_RENUT_HOOK(sub_82992F70, GetRenderStateHook<76>);
-BANJO_RENUT_HOOK(sub_82993010, GetRenderStateHook<77>);
-BANJO_RENUT_HOOK(sub_829930A8, GetRenderStateHook<78>);
-BANJO_RENUT_HOOK(sub_82993140, GetRenderStateHook<79>);
-BANJO_RENUT_HOOK(sub_829931D8, GetRenderStateHook<80>);
-BANJO_RENUT_HOOK(sub_829932B0, GetRenderStateHook<81>);
-BANJO_RENUT_HOOK(sub_829932E0, GetRenderStateHook<82>);
-BANJO_RENUT_HOOK(sub_82993310, GetRenderStateHook<83>);
-BANJO_RENUT_HOOK(sub_82993338, GetRenderStateHook<84>);
-BANJO_RENUT_HOOK(sub_82993368, GetRenderStateHook<85>);
-BANJO_RENUT_HOOK(sub_82993398, GetRenderStateHook<86>);
-BANJO_RENUT_HOOK(sub_829933C8, GetRenderStateHook<87>);
-BANJO_RENUT_HOOK(sub_829933F0, GetRenderStateHook<88>);
-BANJO_RENUT_HOOK(sub_82993420, GetRenderStateHook<89>);
-BANJO_RENUT_HOOK(sub_829934E0, GetRenderStateHook<90>);
-BANJO_RENUT_HOOK(sub_82993510, GetRenderStateHook<91>);
-BANJO_RENUT_HOOK(sub_82993540, GetRenderStateHook<92>);
-BANJO_RENUT_HOOK(sub_82993568, GetRenderStateHook<93>);
-BANJO_RENUT_HOOK(sub_82993578, GetRenderStateHook<94>);
-BANJO_RENUT_HOOK(sub_82993590, GetRenderStateHook<95>);
-BANJO_RENUT_HOOK(sub_82993448, GetRenderStateHook<96>);
-BANJO_RENUT_HOOK(sub_829934B0, GetRenderStateHook<97>);
-BANJO_RENUT_HOOK(sub_82992340, GetRenderStateHook<98>);
-BANJO_RENUT_HOOK(sub_82992390, GetRenderStateHook<99>);
-BANJO_RENUT_HOOK(sub_829923E8, GetRenderStateHook<100>);
+// Render state getters (0x839E8248, field 0).
+BANJO_RENUT_HOOK(sub_82C4D6B0, GetRenderStateHook<10>);
+BANJO_RENUT_HOOK(sub_82C4D710, GetRenderStateHook<11>);
+BANJO_RENUT_HOOK(sub_82C4D6D8, GetRenderStateHook<12>);
+BANJO_RENUT_HOOK(sub_82C4CF90, GetRenderStateHook<13>);
+BANJO_RENUT_HOOK(sub_82C4CF60, GetRenderStateHook<14>);
+BANJO_RENUT_HOOK(sub_82C4D058, GetRenderStateHook<15>);
+BANJO_RENUT_HOOK(sub_82C4D3F0, GetRenderStateHook<16>);
+BANJO_RENUT_HOOK(sub_82C4D528, GetRenderStateHook<17>);
+BANJO_RENUT_HOOK(sub_82C4D178, GetRenderStateHook<18>);
+BANJO_RENUT_HOOK(sub_82C4D208, GetRenderStateHook<19>);
+BANJO_RENUT_HOOK(sub_82C4D0E8, GetRenderStateHook<20>);
+BANJO_RENUT_HOOK(sub_82C4D2E8, GetRenderStateHook<21>);
+BANJO_RENUT_HOOK(sub_82C4D358, GetRenderStateHook<22>);
+BANJO_RENUT_HOOK(sub_82C4D278, GetRenderStateHook<23>);
+BANJO_RENUT_HOOK(sub_82C4CFC8, GetRenderStateHook<24>);
+BANJO_RENUT_HOOK(sub_82C4D438, GetRenderStateHook<25>);
+BANJO_RENUT_HOOK(sub_82C4D480, GetRenderStateHook<26>);
+BANJO_RENUT_HOOK(sub_82C4D758, GetRenderStateHook<27>);
+BANJO_RENUT_HOOK(sub_82C4D788, GetRenderStateHook<28>);
+BANJO_RENUT_HOOK(sub_82C4D7F0, GetRenderStateHook<29>);
+BANJO_RENUT_HOOK(sub_82C4D828, GetRenderStateHook<30>);
+BANJO_RENUT_HOOK(sub_82C4D858, GetRenderStateHook<31>);
+BANJO_RENUT_HOOK(sub_82C4D7B8, GetRenderStateHook<32>);
+BANJO_RENUT_HOOK(sub_82C4D950, GetRenderStateHook<33>);
+BANJO_RENUT_HOOK(sub_82C4D970, GetRenderStateHook<34>);
+BANJO_RENUT_HOOK(sub_82C4D990, GetRenderStateHook<35>);
+BANJO_RENUT_HOOK(sub_82C4D8C0, GetRenderStateHook<36>);
+BANJO_RENUT_HOOK(sub_82C4D8F8, GetRenderStateHook<37>);
+BANJO_RENUT_HOOK(sub_82C4D928, GetRenderStateHook<38>);
+BANJO_RENUT_HOOK(sub_82C4D888, GetRenderStateHook<39>);
+BANJO_RENUT_HOOK(sub_82C4D9B0, GetRenderStateHook<40>);
+BANJO_RENUT_HOOK(sub_82C4D9D0, GetRenderStateHook<41>);
+BANJO_RENUT_HOOK(sub_82C4D9F0, GetRenderStateHook<42>);
+BANJO_RENUT_HOOK(sub_82C4DA40, GetRenderStateHook<43>);
+BANJO_RENUT_HOOK(sub_82C4DD90, GetRenderStateHook<44>);
+BANJO_RENUT_HOOK(sub_82C4DDE8, GetRenderStateHook<45>);
+BANJO_RENUT_HOOK(sub_82C4DD38, GetRenderStateHook<46>);
+BANJO_RENUT_HOOK(sub_82C4DE40, GetRenderStateHook<47>);
+BANJO_RENUT_HOOK(sub_82C4DC00, GetRenderStateHook<48>);
+BANJO_RENUT_HOOK(sub_82C4DC28, GetRenderStateHook<49>);
+BANJO_RENUT_HOOK(sub_82C4DA60, GetRenderStateHook<50>);
+BANJO_RENUT_HOOK(sub_82C4DB10, GetRenderStateHook<51>);
+BANJO_RENUT_HOOK(sub_82C4DBD0, GetRenderStateHook<52>);
+BANJO_RENUT_HOOK(sub_82C4DC68, GetRenderStateHook<53>);
+BANJO_RENUT_HOOK(sub_82C4DCA8, GetRenderStateHook<54>);
+BANJO_RENUT_HOOK(sub_82C4DCE8, GetRenderStateHook<55>);
+BANJO_RENUT_HOOK(sub_82C4DD28, GetRenderStateHook<56>);
+BANJO_RENUT_HOOK(sub_82C4E4F8, GetRenderStateHook<57>);
+BANJO_RENUT_HOOK(sub_82C4E488, GetRenderStateHook<58>);
+BANJO_RENUT_HOOK(sub_82C4E4C0, GetRenderStateHook<59>);
+BANJO_RENUT_HOOK(sub_82C4E0B0, GetRenderStateHook<60>);
+BANJO_RENUT_HOOK(sub_82C4E0C0, GetRenderStateHook<61>);
+BANJO_RENUT_HOOK(sub_82C4E0D0, GetRenderStateHook<62>);
+BANJO_RENUT_HOOK(sub_82C4E0E0, GetRenderStateHook<63>);
+BANJO_RENUT_HOOK(sub_82C4E0F0, GetRenderStateHook<64>);
+BANJO_RENUT_HOOK(sub_82C4E100, GetRenderStateHook<65>);
+BANJO_RENUT_HOOK(sub_82C4E110, GetRenderStateHook<66>);
+BANJO_RENUT_HOOK(sub_82C4E120, GetRenderStateHook<67>);
+BANJO_RENUT_HOOK(sub_82C4E130, GetRenderStateHook<68>);
+BANJO_RENUT_HOOK(sub_82C4E140, GetRenderStateHook<69>);
+BANJO_RENUT_HOOK(sub_82C4E150, GetRenderStateHook<70>);
+BANJO_RENUT_HOOK(sub_82C4E160, GetRenderStateHook<71>);
+BANJO_RENUT_HOOK(sub_82C4E170, GetRenderStateHook<72>);
+BANJO_RENUT_HOOK(sub_82C4E180, GetRenderStateHook<73>);
+BANJO_RENUT_HOOK(sub_82C4E190, GetRenderStateHook<74>);
+BANJO_RENUT_HOOK(sub_82C4E1A0, GetRenderStateHook<75>);
+BANJO_RENUT_HOOK(sub_82C4E1F0, GetRenderStateHook<76>);
+BANJO_RENUT_HOOK(sub_82C4E290, GetRenderStateHook<77>);
+BANJO_RENUT_HOOK(sub_82C4E328, GetRenderStateHook<78>);
+BANJO_RENUT_HOOK(sub_82C4E3C0, GetRenderStateHook<79>);
+BANJO_RENUT_HOOK(sub_82C4E458, GetRenderStateHook<80>);
+BANJO_RENUT_HOOK(sub_82C4E530, GetRenderStateHook<81>);
+BANJO_RENUT_HOOK(sub_82C4E560, GetRenderStateHook<82>);
+BANJO_RENUT_HOOK(sub_82C4E590, GetRenderStateHook<83>);
+BANJO_RENUT_HOOK(sub_82C4E5B8, GetRenderStateHook<84>);
+BANJO_RENUT_HOOK(sub_82C4E5E8, GetRenderStateHook<85>);
+BANJO_RENUT_HOOK(sub_82C4E618, GetRenderStateHook<86>);
+BANJO_RENUT_HOOK(sub_82C4E648, GetRenderStateHook<87>);
+BANJO_RENUT_HOOK(sub_82C4E670, GetRenderStateHook<88>);
+BANJO_RENUT_HOOK(sub_82C4E6A0, GetRenderStateHook<89>);
+BANJO_RENUT_HOOK(sub_82C4E760, GetRenderStateHook<90>);
+BANJO_RENUT_HOOK(sub_82C4E790, GetRenderStateHook<91>);
+BANJO_RENUT_HOOK(sub_82C4E7C0, GetRenderStateHook<92>);
+BANJO_RENUT_HOOK(sub_82C4E7E8, GetRenderStateHook<93>);
+BANJO_RENUT_HOOK(sub_82C4E7F8, GetRenderStateHook<94>);
+BANJO_RENUT_HOOK(sub_82C4E810, GetRenderStateHook<95>);
+BANJO_RENUT_HOOK(sub_82C4E6C8, GetRenderStateHook<96>);
+BANJO_RENUT_HOOK(sub_82C4E730, GetRenderStateHook<97>);
+BANJO_RENUT_HOOK(sub_82C4D5C0, GetRenderStateHook<98>);
+BANJO_RENUT_HOOK(sub_82C4D610, GetRenderStateHook<99>);
+BANJO_RENUT_HOOK(sub_82C4D668, GetRenderStateHook<100>);
 
-// Sampler state getters (0x831FE618, field 0).
-BANJO_RENUT_HOOK(sub_82993D58, GetSamplerStateHook<0>);
-BANJO_RENUT_HOOK(sub_82993DA8, GetSamplerStateHook<1>);
-BANJO_RENUT_HOOK(sub_82993DF8, GetSamplerStateHook<2>);
-BANJO_RENUT_HOOK(sub_82993CF8, GetSamplerStateHook<3>);
-BANJO_RENUT_HOOK(sub_82993810, GetSamplerStateHook<4>);
-BANJO_RENUT_HOOK(sub_82993668, GetSamplerStateHook<5>);
-BANJO_RENUT_HOOK(sub_82993928, GetSamplerStateHook<6>);
-BANJO_RENUT_HOOK(sub_82993B68, GetSamplerStateHook<7>);
-BANJO_RENUT_HOOK(sub_82993C20, GetSamplerStateHook<8>);
-BANJO_RENUT_HOOK(sub_82993A50, GetSamplerStateHook<9>);
-BANJO_RENUT_HOOK(sub_829938D8, GetSamplerStateHook<10>);
-BANJO_RENUT_HOOK(sub_82993738, GetSamplerStateHook<11>);
-BANJO_RENUT_HOOK(sub_829939D8, GetSamplerStateHook<12>);
-BANJO_RENUT_HOOK(sub_82993CA0, GetSamplerStateHook<13>);
-BANJO_RENUT_HOOK(sub_82993E50, GetSamplerStateHook<14>);
-BANJO_RENUT_HOOK(sub_82993AC0, GetSamplerStateHook<15>);
-BANJO_RENUT_HOOK(sub_82993EA8, GetSamplerStateHook<16>);
-BANJO_RENUT_HOOK(sub_82993F00, GetSamplerStateHook<17>);
-BANJO_RENUT_HOOK(sub_82993F58, GetSamplerStateHook<18>);
-BANJO_RENUT_HOOK(sub_82993FB8, GetSamplerStateHook<19>);
+// Sampler state getters (0x839E8708, field 0).
+BANJO_RENUT_HOOK(sub_82C4EFD8, GetSamplerStateHook<0>);
+BANJO_RENUT_HOOK(sub_82C4F028, GetSamplerStateHook<1>);
+BANJO_RENUT_HOOK(sub_82C4F078, GetSamplerStateHook<2>);
+BANJO_RENUT_HOOK(sub_82C4EF78, GetSamplerStateHook<3>);
+BANJO_RENUT_HOOK(sub_82C4EA90, GetSamplerStateHook<4>);
+BANJO_RENUT_HOOK(sub_82C4E8E8, GetSamplerStateHook<5>);
+BANJO_RENUT_HOOK(sub_82C4EBA8, GetSamplerStateHook<6>);
+BANJO_RENUT_HOOK(sub_82C4EDE8, GetSamplerStateHook<7>);
+BANJO_RENUT_HOOK(sub_82C4EEA0, GetSamplerStateHook<8>);
+BANJO_RENUT_HOOK(sub_82C4ECD0, GetSamplerStateHook<9>);
+BANJO_RENUT_HOOK(sub_82C4EB58, GetSamplerStateHook<10>);
+BANJO_RENUT_HOOK(sub_82C4E9B8, GetSamplerStateHook<11>);
+BANJO_RENUT_HOOK(sub_82C4EC58, GetSamplerStateHook<12>);
+BANJO_RENUT_HOOK(sub_82C4EF20, GetSamplerStateHook<13>);
+BANJO_RENUT_HOOK(sub_82C4F0D0, GetSamplerStateHook<14>);
+BANJO_RENUT_HOOK(sub_82C4ED40, GetSamplerStateHook<15>);
+BANJO_RENUT_HOOK(sub_82C4F128, GetSamplerStateHook<16>);
+BANJO_RENUT_HOOK(sub_82C4F180, GetSamplerStateHook<17>);
+BANJO_RENUT_HOOK(sub_82C4F1D8, GetSamplerStateHook<18>);
+BANJO_RENUT_HOOK(sub_82C4F238, GetSamplerStateHook<19>);

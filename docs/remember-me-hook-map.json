@@ -1,0 +1,2330 @@
+[
+ {
+  "asura": "82990150",
+  "rm": "82C493C8",
+  "name": "D3DResource_Destroy_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "switch on Common & 0xF, frees the HiZ owner word 83A6E208; only Release calls it; size 0x2F8 = Asura"
+ },
+ {
+  "asura": "82990448",
+  "rm": "82C496C0",
+  "name": "LockResource_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "called by LockSurface as (resource, 14, level, base, mip, address, size, flags, stack+84); size 0x320 = Asura"
+ },
+ {
+  "asura": "82990768",
+  "rm": "82C499E0",
+  "name": "D3D_UnlockResource_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "flushes the BaseFlush / MipFlush ranges (+0x14, +0x18), then atomic Common -= 0x100; 46 game callers; size 0x158"
+ },
+ {
+  "asura": "82990980",
+  "rm": "82C49BF8",
+  "name": "D3DResource_AddRef_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "calls itself for a parent resource; GetSurfaceLevel calls it on the texture; size 0x78 = Asura"
+ },
+ {
+  "asura": "829909F8",
+  "rm": "82C49C70",
+  "name": "D3DResource_Release_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "calls itself and Destroy; 94 game callers; size 0x80 = Asura"
+ },
+ {
+  "asura": "82990A78",
+  "rm": "82C49CF0",
+  "name": "D3DResource_GetType_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "returns 16 / 17 / 18 / 19 / 20 (volume, volume, cube, array, line) from the header"
+ },
+ {
+  "asura": "829910D8",
+  "rm": "82C4A350",
+  "name": "Asura_D3DDevice_BeginExport_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "stores 2898, 3658, 3654, 3650 (the export fields of d3d_native_state.cpp); size 0x120 = Asura"
+ },
+ {
+  "asura": "829911F8",
+  "rm": "82C4A470",
+  "name": "Asura_D3DDevice_EndExport_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "clears 2898, sets Fence and ReadFence, 3650 -= 1, 3654 = 0"
+ },
+ {
+  "asura": "829915C0",
+  "rm": "82C69AA0",
+  "name": "D3D_XenonGpu_Initialize_hook",
+  "tool": "FIXED",
+  "verdict": "corrected",
+  "evidence": "Asura's label is wrong: the function at that place (82C4C840) only writes predication and the clip to the ring. 82C69AA0 stores every value the hook stores (2FD8, 28BC = 20002000, 29D4 = FF000 ... 2B24 = E)"
+ },
+ {
+  "asura": "829916E8",
+  "rm": "82C4C968",
+  "name": "D3D_SetSurfaceInfo_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "stores SurfaceInfo 2880, 29BC and the scissor rect 32FC; SetRenderTarget and SetDepthStencilSurface call it"
+ },
+ {
+  "asura": "82991778",
+  "rm": "82C4C9F8",
+  "name": "D3D_SetSurfaceClip_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "five integer arguments; stores nothing in the device, ring only; SetScissorRect calls it"
+ },
+ {
+  "asura": "82991A60",
+  "rm": "82C4CCE0",
+  "name": "D3D_SetViewport_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "device and f1-f6; stores 32E0-32F8 and the register scales 2908-291C"
+ },
+ {
+  "asura": "82991CC0",
+  "rm": "82C4CF40",
+  "name": "SetRenderState<14>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991CE0",
+  "rm": "82C4CF60",
+  "name": "GetRenderState<14>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991CF0",
+  "rm": "82C4CF70",
+  "name": "SetRenderState<13>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991D10",
+  "rm": "82C4CF90",
+  "name": "GetRenderState<13>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991D20",
+  "rm": "82C4CFA0",
+  "name": "SetRenderState<24>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991D48",
+  "rm": "82C4CFC8",
+  "name": "GetRenderState<24>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991D58",
+  "rm": "82C4CFD8",
+  "name": "SetRenderState<15>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991DD8",
+  "rm": "82C4D058",
+  "name": "GetRenderState<15>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991DE8",
+  "rm": "82C4D068",
+  "name": "SetRenderState<20>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991E68",
+  "rm": "82C4D0E8",
+  "name": "GetRenderState<20>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991E78",
+  "rm": "82C4D0F8",
+  "name": "SetRenderState<18>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991EF8",
+  "rm": "82C4D178",
+  "name": "GetRenderState<18>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991F08",
+  "rm": "82C4D188",
+  "name": "SetRenderState<19>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991F88",
+  "rm": "82C4D208",
+  "name": "GetRenderState<19>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991F98",
+  "rm": "82C4D218",
+  "name": "SetRenderState<23>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82991FF8",
+  "rm": "82C4D278",
+  "name": "GetRenderState<23>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992008",
+  "rm": "82C4D288",
+  "name": "SetRenderState<21>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992068",
+  "rm": "82C4D2E8",
+  "name": "GetRenderState<21>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992078",
+  "rm": "82C4D2F8",
+  "name": "SetRenderState<22>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829920D8",
+  "rm": "82C4D358",
+  "name": "GetRenderState<22>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829920E8",
+  "rm": "82C4D368",
+  "name": "SetRenderState<16>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992170",
+  "rm": "82C4D3F0",
+  "name": "GetRenderState<16>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992180",
+  "rm": "82C4D400",
+  "name": "SetRenderState<25>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829921B8",
+  "rm": "82C4D438",
+  "name": "GetRenderState<25>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829921E0",
+  "rm": "82C4D460",
+  "name": "SetRenderState<26>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992200",
+  "rm": "82C4D480",
+  "name": "GetRenderState<26>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992210",
+  "rm": "82C4D490",
+  "name": "SetRenderState<17>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829922A8",
+  "rm": "82C4D528",
+  "name": "GetRenderState<17>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992318",
+  "rm": "82C4D598",
+  "name": "SetRenderState<98>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992340",
+  "rm": "82C4D5C0",
+  "name": "GetRenderState<98>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992350",
+  "rm": "82C4D5D0",
+  "name": "SetRenderState<99>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992390",
+  "rm": "82C4D610",
+  "name": "GetRenderState<99>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829923C8",
+  "rm": "82C4D648",
+  "name": "SetRenderState<100>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829923E8",
+  "rm": "82C4D668",
+  "name": "GetRenderState<100>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829923F8",
+  "rm": "82C4D678",
+  "name": "SetRenderState<10>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992430",
+  "rm": "82C4D6B0",
+  "name": "GetRenderState<10>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992438",
+  "rm": "82C4D6B8",
+  "name": "SetRenderState<12>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992458",
+  "rm": "82C4D6D8",
+  "name": "GetRenderState<12>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992468",
+  "rm": "82C4D6E8",
+  "name": "SetRenderState<11>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992490",
+  "rm": "82C4D710",
+  "name": "GetRenderState<11>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829924A0",
+  "rm": "82C4D720",
+  "name": "SetRenderState<27>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829924D8",
+  "rm": "82C4D758",
+  "name": "GetRenderState<27>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829924E0",
+  "rm": "82C4D760",
+  "name": "SetRenderState<28>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992508",
+  "rm": "82C4D788",
+  "name": "GetRenderState<28>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992518",
+  "rm": "82C4D798",
+  "name": "SetRenderState<32>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992538",
+  "rm": "82C4D7B8",
+  "name": "GetRenderState<32>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992548",
+  "rm": "82C4D7C8",
+  "name": "SetRenderState<29>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992570",
+  "rm": "82C4D7F0",
+  "name": "GetRenderState<29>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992580",
+  "rm": "82C4D800",
+  "name": "SetRenderState<30>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829925A8",
+  "rm": "82C4D828",
+  "name": "GetRenderState<30>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829925B8",
+  "rm": "82C4D838",
+  "name": "SetRenderState<31>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829925D8",
+  "rm": "82C4D858",
+  "name": "GetRenderState<31>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829925E8",
+  "rm": "82C4D868",
+  "name": "SetRenderState<39>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992608",
+  "rm": "82C4D888",
+  "name": "GetRenderState<39>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992618",
+  "rm": "82C4D898",
+  "name": "SetRenderState<36>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992640",
+  "rm": "82C4D8C0",
+  "name": "GetRenderState<36>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992650",
+  "rm": "82C4D8D0",
+  "name": "SetRenderState<37>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992678",
+  "rm": "82C4D8F8",
+  "name": "GetRenderState<37>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992688",
+  "rm": "82C4D908",
+  "name": "SetRenderState<38>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829926A8",
+  "rm": "82C4D928",
+  "name": "GetRenderState<38>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829926B8",
+  "rm": "82C4D938",
+  "name": "SetRenderState<33>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829926D0",
+  "rm": "82C4D950",
+  "name": "GetRenderState<33>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829926D8",
+  "rm": "82C4D958",
+  "name": "SetRenderState<34>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829926F0",
+  "rm": "82C4D970",
+  "name": "GetRenderState<34>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829926F8",
+  "rm": "82C4D978",
+  "name": "SetRenderState<35>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992710",
+  "rm": "82C4D990",
+  "name": "GetRenderState<35>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992718",
+  "rm": "82C4D998",
+  "name": "SetRenderState<40>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992730",
+  "rm": "82C4D9B0",
+  "name": "GetRenderState<40>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992738",
+  "rm": "82C4D9B8",
+  "name": "SetRenderState<41>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992750",
+  "rm": "82C4D9D0",
+  "name": "GetRenderState<41>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992758",
+  "rm": "82C4D9D8",
+  "name": "SetRenderState<42>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992770",
+  "rm": "82C4D9F0",
+  "name": "GetRenderState<42>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992778",
+  "rm": "82C4D9F8",
+  "name": "SetRenderState<43>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829927C0",
+  "rm": "82C4DA40",
+  "name": "GetRenderState<43>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829927D0",
+  "rm": "82C4DA50",
+  "name": "SetRenderState<50>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829927E0",
+  "rm": "82C4DA60",
+  "name": "GetRenderState<50>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829927E8",
+  "rm": "82C4DA68",
+  "name": "SetRenderState<51>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992890",
+  "rm": "82C4DB10",
+  "name": "GetRenderState<51>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829928B0",
+  "rm": "82C4DB30",
+  "name": "SetRenderState<52>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992950",
+  "rm": "82C4DBD0",
+  "name": "GetRenderState<52>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992960",
+  "rm": "82C4DBE0",
+  "name": "SetRenderState<48>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992980",
+  "rm": "82C4DC00",
+  "name": "GetRenderState<48>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992990",
+  "rm": "82C4DC10",
+  "name": "SetRenderState<49>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829929A8",
+  "rm": "82C4DC28",
+  "name": "GetRenderState<49>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829929B0",
+  "rm": "82C4DC30",
+  "name": "SetRenderState<53>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829929E8",
+  "rm": "82C4DC68",
+  "name": "GetRenderState<53>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829929F0",
+  "rm": "82C4DC70",
+  "name": "SetRenderState<54>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992A28",
+  "rm": "82C4DCA8",
+  "name": "GetRenderState<54>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992A30",
+  "rm": "82C4DCB0",
+  "name": "SetRenderState<55>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992A68",
+  "rm": "82C4DCE8",
+  "name": "GetRenderState<55>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992A70",
+  "rm": "82C4DCF0",
+  "name": "SetRenderState<56>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992AA8",
+  "rm": "82C4DD28",
+  "name": "GetRenderState<56>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992AB0",
+  "rm": "82C4DD30",
+  "name": "SetRenderState<46>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992AB8",
+  "rm": "82C4DD38",
+  "name": "GetRenderState<46>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992AC0",
+  "rm": "82C4DD40",
+  "name": "SetRenderState<44>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992B10",
+  "rm": "82C4DD90",
+  "name": "GetRenderState<44>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992B20",
+  "rm": "82C4DDA0",
+  "name": "SetRenderState<45>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992B68",
+  "rm": "82C4DDE8",
+  "name": "GetRenderState<45>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992B78",
+  "rm": "82C4DDF8",
+  "name": "SetRenderState<47>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992BC0",
+  "rm": "82C4DE40",
+  "name": "GetRenderState<47>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992BD0",
+  "rm": "82C4DE50",
+  "name": "SetRenderState<60>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992BF0",
+  "rm": "82C4DE70",
+  "name": "SetRenderState<61>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992C18",
+  "rm": "82C4DE98",
+  "name": "SetRenderState<62>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992C40",
+  "rm": "82C4DEC0",
+  "name": "SetRenderState<63>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992C68",
+  "rm": "82C4DEE8",
+  "name": "SetRenderState<64>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992C90",
+  "rm": "82C4DF10",
+  "name": "SetRenderState<65>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992CB8",
+  "rm": "82C4DF38",
+  "name": "SetRenderState<66>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992CE0",
+  "rm": "82C4DF60",
+  "name": "SetRenderState<67>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992D00",
+  "rm": "82C4DF80",
+  "name": "SetRenderState<68>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992D20",
+  "rm": "82C4DFA0",
+  "name": "SetRenderState<69>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992D48",
+  "rm": "82C4DFC8",
+  "name": "SetRenderState<70>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992D70",
+  "rm": "82C4DFF0",
+  "name": "SetRenderState<71>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992D98",
+  "rm": "82C4E018",
+  "name": "SetRenderState<72>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992DC0",
+  "rm": "82C4E040",
+  "name": "SetRenderState<73>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992DE8",
+  "rm": "82C4E068",
+  "name": "SetRenderState<74>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992E10",
+  "rm": "82C4E090",
+  "name": "SetRenderState<75>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992E30",
+  "rm": "82C4E0B0",
+  "name": "GetRenderState<60>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992E40",
+  "rm": "82C4E0C0",
+  "name": "GetRenderState<61>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992E50",
+  "rm": "82C4E0D0",
+  "name": "GetRenderState<62>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992E60",
+  "rm": "82C4E0E0",
+  "name": "GetRenderState<63>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992E70",
+  "rm": "82C4E0F0",
+  "name": "GetRenderState<64>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992E80",
+  "rm": "82C4E100",
+  "name": "GetRenderState<65>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992E90",
+  "rm": "82C4E110",
+  "name": "GetRenderState<66>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992EA0",
+  "rm": "82C4E120",
+  "name": "GetRenderState<67>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992EB0",
+  "rm": "82C4E130",
+  "name": "GetRenderState<68>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992EC0",
+  "rm": "82C4E140",
+  "name": "GetRenderState<69>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992ED0",
+  "rm": "82C4E150",
+  "name": "GetRenderState<70>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992EE0",
+  "rm": "82C4E160",
+  "name": "GetRenderState<71>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992EF0",
+  "rm": "82C4E170",
+  "name": "GetRenderState<72>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992F00",
+  "rm": "82C4E180",
+  "name": "GetRenderState<73>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992F10",
+  "rm": "82C4E190",
+  "name": "GetRenderState<74>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992F20",
+  "rm": "82C4E1A0",
+  "name": "GetRenderState<75>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992F30",
+  "rm": "82C4E1B0",
+  "name": "SetRenderState<76>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992F70",
+  "rm": "82C4E1F0",
+  "name": "GetRenderState<76>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82992F80",
+  "rm": "82C4E200",
+  "name": "SetRenderState<77>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993010",
+  "rm": "82C4E290",
+  "name": "GetRenderState<77>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993018",
+  "rm": "82C4E298",
+  "name": "SetRenderState<78>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829930A8",
+  "rm": "82C4E328",
+  "name": "GetRenderState<78>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829930B0",
+  "rm": "82C4E330",
+  "name": "SetRenderState<79>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993140",
+  "rm": "82C4E3C0",
+  "name": "GetRenderState<79>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993148",
+  "rm": "82C4E3C8",
+  "name": "SetRenderState<80>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829931D8",
+  "rm": "82C4E458",
+  "name": "GetRenderState<80>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829931E0",
+  "rm": "82C4E460",
+  "name": "SetRenderState<58>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993208",
+  "rm": "82C4E488",
+  "name": "GetRenderState<58>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993218",
+  "rm": "82C4E498",
+  "name": "SetRenderState<59>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993240",
+  "rm": "82C4E4C0",
+  "name": "GetRenderState<59>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993250",
+  "rm": "82C4E4D0",
+  "name": "SetRenderState<57>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993278",
+  "rm": "82C4E4F8",
+  "name": "GetRenderState<57>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993288",
+  "rm": "82C4E508",
+  "name": "SetRenderState<81>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829932B0",
+  "rm": "82C4E530",
+  "name": "GetRenderState<81>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829932C0",
+  "rm": "82C4E540",
+  "name": "SetRenderState<82>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829932E0",
+  "rm": "82C4E560",
+  "name": "GetRenderState<82>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829932F0",
+  "rm": "82C4E570",
+  "name": "SetRenderState<83>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993310",
+  "rm": "82C4E590",
+  "name": "GetRenderState<83>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993318",
+  "rm": "82C4E598",
+  "name": "SetRenderState<84>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993338",
+  "rm": "82C4E5B8",
+  "name": "GetRenderState<84>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993348",
+  "rm": "82C4E5C8",
+  "name": "SetRenderState<85>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993368",
+  "rm": "82C4E5E8",
+  "name": "GetRenderState<85>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993370",
+  "rm": "82C4E5F0",
+  "name": "SetRenderState<86>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993398",
+  "rm": "82C4E618",
+  "name": "GetRenderState<86>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829933A0",
+  "rm": "82C4E620",
+  "name": "SetRenderState<87>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829933C8",
+  "rm": "82C4E648",
+  "name": "GetRenderState<87>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829933D0",
+  "rm": "82C4E650",
+  "name": "SetRenderState<88>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829933F0",
+  "rm": "82C4E670",
+  "name": "GetRenderState<88>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829933F8",
+  "rm": "82C4E678",
+  "name": "SetRenderState<89>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993420",
+  "rm": "82C4E6A0",
+  "name": "GetRenderState<89>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993428",
+  "rm": "82C4E6A8",
+  "name": "SetRenderState<96>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993448",
+  "rm": "82C4E6C8",
+  "name": "GetRenderState<96>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993458",
+  "rm": "82C4E6D8",
+  "name": "SetRenderState<97>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829934B0",
+  "rm": "82C4E730",
+  "name": "GetRenderState<97>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829934C0",
+  "rm": "82C4E740",
+  "name": "SetRenderState<90>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829934E0",
+  "rm": "82C4E760",
+  "name": "GetRenderState<90>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829934F0",
+  "rm": "82C4E770",
+  "name": "SetRenderState<91>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993510",
+  "rm": "82C4E790",
+  "name": "GetRenderState<91>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993520",
+  "rm": "82C4E7A0",
+  "name": "SetRenderState<92>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993540",
+  "rm": "82C4E7C0",
+  "name": "GetRenderState<92>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993550",
+  "rm": "82C4E7D0",
+  "name": "SetRenderState<93>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993568",
+  "rm": "82C4E7E8",
+  "name": "GetRenderState<93>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993570",
+  "rm": "82C4E7F0",
+  "name": "SetRenderState<94>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993578",
+  "rm": "82C4E7F8",
+  "name": "GetRenderState<94>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993580",
+  "rm": "82C4E800",
+  "name": "SetRenderState<95>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993590",
+  "rm": "82C4E810",
+  "name": "GetRenderState<95>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829935A0",
+  "rm": "82C4E820",
+  "name": "SetSamplerState<5>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993668",
+  "rm": "82C4E8E8",
+  "name": "GetSamplerState<5>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829936A0",
+  "rm": "82C4E920",
+  "name": "SetSamplerState<11>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993738",
+  "rm": "82C4E9B8",
+  "name": "GetSamplerState<11>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993748",
+  "rm": "82C4E9C8",
+  "name": "SetSamplerState<4>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993810",
+  "rm": "82C4EA90",
+  "name": "GetSamplerState<4>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993848",
+  "rm": "82C4EAC8",
+  "name": "SetSamplerState<10>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829938D8",
+  "rm": "82C4EB58",
+  "name": "GetSamplerState<10>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829938E8",
+  "rm": "82C4EB68",
+  "name": "SetSamplerState<6>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993928",
+  "rm": "82C4EBA8",
+  "name": "GetSamplerState<6>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993940",
+  "rm": "82C4EBC0",
+  "name": "SetSamplerState<12>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829939D8",
+  "rm": "82C4EC58",
+  "name": "GetSamplerState<12>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "829939E8",
+  "rm": "82C4EC68",
+  "name": "SetSamplerState<9>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993A50",
+  "rm": "82C4ECD0",
+  "name": "GetSamplerState<9>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993A60",
+  "rm": "82C4ECE0",
+  "name": "SetSamplerState<15>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993AC0",
+  "rm": "82C4ED40",
+  "name": "GetSamplerState<15>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993B08",
+  "rm": "82C4ED88",
+  "name": "SetSamplerState<7>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993B68",
+  "rm": "82C4EDE8",
+  "name": "GetSamplerState<7>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993BB0",
+  "rm": "82C4EE30",
+  "name": "SetSamplerState<8>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993C20",
+  "rm": "82C4EEA0",
+  "name": "GetSamplerState<8>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993C30",
+  "rm": "82C4EEB0",
+  "name": "SetSamplerState<13>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993CA0",
+  "rm": "82C4EF20",
+  "name": "GetSamplerState<13>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993CB0",
+  "rm": "82C4EF30",
+  "name": "SetSamplerState<3>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993CF8",
+  "rm": "82C4EF78",
+  "name": "GetSamplerState<3>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993D20",
+  "rm": "82C4EFA0",
+  "name": "SetSamplerState<0>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993D58",
+  "rm": "82C4EFD8",
+  "name": "GetSamplerState<0>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993D70",
+  "rm": "82C4EFF0",
+  "name": "SetSamplerState<1>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993DA8",
+  "rm": "82C4F028",
+  "name": "GetSamplerState<1>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993DC0",
+  "rm": "82C4F040",
+  "name": "SetSamplerState<2>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993DF8",
+  "rm": "82C4F078",
+  "name": "GetSamplerState<2>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993E10",
+  "rm": "82C4F090",
+  "name": "SetSamplerState<14>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993E50",
+  "rm": "82C4F0D0",
+  "name": "GetSamplerState<14>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993E68",
+  "rm": "82C4F0E8",
+  "name": "SetSamplerState<16>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993EA8",
+  "rm": "82C4F128",
+  "name": "GetSamplerState<16>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993EC0",
+  "rm": "82C4F140",
+  "name": "SetSamplerState<17>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993F00",
+  "rm": "82C4F180",
+  "name": "GetSamplerState<17>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993F18",
+  "rm": "82C4F198",
+  "name": "SetSamplerState<18>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993F58",
+  "rm": "82C4F1D8",
+  "name": "GetSamplerState<18>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993F70",
+  "rm": "82C4F1F0",
+  "name": "SetSamplerState<19>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993FB8",
+  "rm": "82C4F238",
+  "name": "GetSamplerState<19>",
+  "tool": "TABLE",
+  "verdict": "exact",
+  "evidence": "in the game's own state table"
+ },
+ {
+  "asura": "82993FD0",
+  "rm": "82C4F250",
+  "name": "D3DDevice_SetScissorRect_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "stores 32FC-3308 and 28C4 / 28C8; reads ScissorTestEnable 3000"
+ },
+ {
+  "asura": "829940C8",
+  "rm": "82C4F348",
+  "name": "D3DDevice_SetViewport_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "four integers to float and two floats of a D3DVIEWPORT9, then SetViewport 82C4CCE0"
+ },
+ {
+  "asura": "82994148",
+  "rm": "82C4F3C8",
+  "name": "D3DDevice_SetStreamSource_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "stores the stride / 4 at 3268, compares it with the declaration strides 2FE8"
+ },
+ {
+  "asura": "82994268",
+  "rm": "82C4F4E8",
+  "name": "D3DDevice_SetIndices_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "stores 320C"
+ },
+ {
+  "asura": "829942F8",
+  "rm": "82C4F578",
+  "name": "D3DDevice_SetRenderTarget_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "stores Color0Info 2884 and ColorMask 28DC; InitializePresentationParameters passes (device, 0, surface)"
+ },
+ {
+  "asura": "82994688",
+  "rm": "82C4F908",
+  "name": "D3DDevice_SetDepthStencilSurface_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "stores 3220, 2888, 2940, 2934"
+ },
+ {
+  "asura": "82994960",
+  "rm": "82C4FBE0",
+  "name": "D3DDevice_SetGammaRamp_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "InitializePresentationParameters calls it with the 256-entry ramp; stores 5F30, 42DC"
+ },
+ {
+  "asura": "82994A30",
+  "rm": "82C4FCB0",
+  "name": "D3DDevice_SetPWLGamma_hook",
+  "tool": "FIXED",
+  "verdict": "confirmed",
+  "evidence": "InitializePresentationParameters calls it with the 128-segment ramp; stores 5F30, 42DC"
+ },
+ {
+  "asura": "82994B58",
+  "rm": "82C4A838",
+  "name": "BlockSizeOfGpuFormat_hook",
+  "tool": "FIXED",
+  "verdict": "corrected",
+  "evidence": "the tool's 82C4FDD8 was wrong (a helper of 82C4FF48); (format, &width, &height), called by every layout function; size 0x98 = Asura"
+ },
+ {
+  "asura": "82994C78",
+  "rm": "82C4A958",
+  "name": "AlignTextureDimensions_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "seven arguments, calls BlockSizeOfGpuFormat; FindTextureSize calls it; size 0x120 = Asura"
+ },
+ {
+  "asura": "82994D98",
+  "rm": "82C4AA78",
+  "name": "FindTextureSize_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "14 arguments of which the 10th is not read, as the hook says; format table 82268B08; size 0x380 = Asura"
+ },
+ {
+  "asura": "829951B0",
+  "rm": "82C4AE90",
+  "name": "GetGpuTextureDimensions_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "(fetch constant, &width, &height, &depth); size 0xA0 = Asura"
+ },
+ {
+  "asura": "829953A8",
+  "rm": "82C4B088",
+  "name": "LevelLayout_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "seven arguments; Get2DSurfaceDesc and Get3DSurfaceDesc call it; size 0x3D0 = Asura"
+ },
+ {
+  "asura": "82995778",
+  "rm": "82C4B458",
+  "name": "Get2DSurfaceDesc",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "Surface_GetDesc calls it as (parent texture, level, desc); size 0x100 = Asura"
+ },
+ {
+  "asura": "82995878",
+  "rm": "82C4B558",
+  "name": "Get3DSurfaceDesc",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "Volume_GetDesc (82C4C668) calls it and then sets type 16; size 0x100 = Asura"
+ },
+ {
+  "asura": "82995978",
+  "rm": "82C4B658",
+  "name": "SubresourceLayout_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "eleven arguments (stack 84, 92, 100) in the order LockSurface passes them; size 0x480 = Asura"
+ },
+ {
+  "asura": "82995DF8",
+  "rm": "82C4BAD8",
+  "name": "D3D_LockSurface_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "SubresourceLayout, then LockResource; all eight arguments land where the hook has them; size 0xC0 = Asura"
+ },
+ {
+  "asura": "82995EB8",
+  "rm": "82C4BB98",
+  "name": "D3D_Lock2DSurface_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "LockSurface, then pitch and address + rect offset into D3DLOCKED_RECT; size 0x90 = Asura"
+ },
+ {
+  "asura": "82995F48",
+  "rm": "82C4BC28",
+  "name": "SetTextureHeader_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "CreateTexture passes its 14 arguments in the order of the hook (stack 84-124); size 0x2F8 = Asura"
+ },
+ {
+  "asura": "82996240",
+  "rm": "82C4BF20",
+  "name": "Asura_SetSurfaceHeader_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "CreateSurface passes (width, height, format, msaa, parameters, surface, &edram, &hiz)"
+ },
+ {
+  "asura": "82996590",
+  "rm": "82C4C268",
+  "name": "D3DTexture_GetSurfaceLevel_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "the tool's 82C51738 was wrong; (texture, level): allocates a 48-byte surface, stores the parent at +0x18, AddRef on it"
+ },
+ {
+  "asura": "82996668",
+  "rm": "82C4C348",
+  "name": "D3DDevice_CreateTexture_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "allocates a 52-byte header, SetTextureHeader, then the base and mip memory; type in r10, pool (r9) not read; size 0x120 = Asura"
+ },
+ {
+  "asura": "82996788",
+  "rm": "82C4C468",
+  "name": "D3DDevice_CreateSurface_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "allocates a 48-byte header, SetSurfaceHeader, then EDRAM; size 0x168 = Asura"
+ },
+ {
+  "asura": "829968F0",
+  "rm": "82C4C5D0",
+  "name": "D3DSurface_GetDesc_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "(surface, desc): format +0x28, size +0x24, msaa +0x18, or the parent texture level"
+ },
+ {
+  "asura": "829969D0",
+  "rm": "82C4C6B0",
+  "name": "D3DDevice_SetTexture_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "indexes 3278 + 4 * sampler and fetch constant 480 + 24 * sampler; merges 3044 / 305E; r6 = the pending mask"
+ },
+ {
+  "asura": "82996C20",
+  "rm": "82C51428",
+  "name": "BeginRingBig_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "Asura's label is wrong: the function at that place (82C514E8) takes a segment list, not the device. 82C51428 is (device, count): m_pRing + 4 * count against m_pRingLimit, KickOff, returns m_pRing"
+ },
+ {
+  "asura": "82996F28",
+  "rm": "82C517F0",
+  "name": "RingBufferDeviceAllocate_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(device, flags, &size, alignment); ring fields 3BD0-3BE4; AllocateInlineData calls it with flags 1"
+ },
+ {
+  "asura": "82997158",
+  "rm": "82C51A20",
+  "name": "AllocateInlineData_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(device, dwords, alignment): dwords * 4, then RingBufferDeviceAllocate; null while Flags1 & 0x20"
+ },
+ {
+  "asura": "82998140",
+  "rm": "82C52A08",
+  "name": "KickOff_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "60 callers in the library, all \"m_pRing > m_pRingGuarantee\"; returns m_pRing"
+ },
+ {
+  "asura": "82998240",
+  "rm": "82C52B08",
+  "name": "BlockOnFence_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "compares the fence with 2B1C and *2B10, kicks unless InKickOff 3520 or r6"
+ },
+ {
+  "asura": "82998650",
+  "rm": "82C52F18",
+  "name": "D3DDevice_BlockUntilIdle_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "cache flush packet, then BlockOnFence(device, FenceTag, 4, 0)"
+ },
+ {
+  "asura": "829986D0",
+  "rm": "82C52F98",
+  "name": "D3DDevice_BlockOnFence_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(fence): the device from VdGlobalDevice, then BlockOnFence"
+ },
+ {
+  "asura": "82998738",
+  "rm": "82C53000",
+  "name": "IsFencePending_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(fence): the device from VdGlobalDevice, 2B1C against *2B10, returns 0 / 1"
+ },
+ {
+  "asura": "829987C8",
+  "rm": "82C53090",
+  "name": "D3DDevice_SetRingBufferParameters_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "the only caller of VdInitializeRingBuffer"
+ },
+ {
+  "asura": "82998BC0",
+  "rm": "82C53488",
+  "name": "D3DDevice_BeginVertices_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(device, primitive, count, stride); stores 3614 = kDeviceOffsetVerticesRingEnd"
+ },
+ {
+  "asura": "82999080",
+  "rm": "82C53948",
+  "name": "RAW hook (read its body)",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "r6 * r9 = vertex bytes, r8 & 4 = 32-bit indices, r7 index count, r10 and stack 84 the two outputs: as the raw hook"
+ },
+ {
+  "asura": "829995C0",
+  "rm": "82C53E88",
+  "name": "D3DDevice_DrawVertices_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(device, primitive, start, count)"
+ },
+ {
+  "asura": "829999D8",
+  "rm": "82C542A0",
+  "name": "Asura_D3DDevice_DrawIndexedVertices_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(device, primitive, start, count); the only draw that reads the index buffer 320C"
+ },
+ {
+  "asura": "82999E50",
+  "rm": "82C54718",
+  "name": "Asura_D3DDevice_DrawTessellatedVertices_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(device, primitive, start, count); sets the tessellation mode 2974 and the per-primitive words 2988-29A0"
+ },
+ {
+  "asura": "8299B330",
+  "rm": "82C55BF8",
+  "name": "RememberMe_D3DDevice_Swap_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "the only caller of VdSwap; stores 4248, 2B30, 3BF0"
+ },
+ {
+  "asura": "8299DE78",
+  "rm": "82C586C0",
+  "name": "Asura_D3DVertexShader_Bind_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(shader, declaration, strides, pixel shader): declaration +0x1C max stream, strides / 4 to bytes, r6 + 0x40"
+ },
+ {
+  "asura": "8299E1D8",
+  "rm": "82C58A20",
+  "name": "D3D_CleanupGprAllocationSetup_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "SetShaderGPRAllocation ends in it"
+ },
+ {
+  "asura": "8299E558",
+  "rm": "82C58DA0",
+  "name": "XGRegisterPixelShader_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "writes exactly what the hook writes: 7, 1, FFFF0000, physical at +0x18"
+ },
+ {
+  "asura": "8299E590",
+  "rm": "82C58DD8",
+  "name": "D3DDevice_SetPixelShader_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "stores 330C"
+ },
+ {
+  "asura": "8299E750",
+  "rm": "82C58F98",
+  "name": "XGRegisterVertexShader_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "clears 0x368 bytes; 6, 1, FFFF0000, physical at +0x20; container at +0x368"
+ },
+ {
+  "asura": "8299E848",
+  "rm": "82C59090",
+  "name": "D3DDevice_SetVertexShader_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "stores 3310"
+ },
+ {
+  "asura": "8299EA18",
+  "rm": "82C59260",
+  "name": "RAW hook (read its body)",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(elements, declaration): counts 12-byte elements to stream 0xFF, copies them to +0x34"
+ },
+ {
+  "asura": "8299EB08",
+  "rm": "82C59350",
+  "name": "D3DDevice_SetShaderGPRAllocation_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "0, 0 becomes 64, 64; flag 1; stores 2B28 with the bit fields of the hook"
+ },
+ {
+  "asura": "8299F0B8",
+  "rm": "82C59900",
+  "name": "Asura_Direct3D_CreateDevice_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "one argument; allocates 0x6080, flags 0C000001 at 5F48, device pointer to 83A6D774"
+ },
+ {
+  "asura": "8299F1A0",
+  "rm": "82C599E8",
+  "name": "D3D_CDevice_Uninitialize_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "CreateDevice's failure path calls it; releases the device block"
+ },
+ {
+  "asura": "8299F228",
+  "rm": "82C59A70",
+  "name": "D3D_InvalidateConstants_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "one event packet, then Flags1 &= 0xFB, as native::InvalidateConstants"
+ },
+ {
+  "asura": "8299FAE8",
+  "rm": "82C5A330",
+  "name": "RAW hook (read its body)",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "(query, data): query type at +4, fence at +0x18 against 2B10 / 2B1C, D3DERR 8876086A when not issued"
+ },
+ {
+  "asura": "8299FE48",
+  "rm": "82C5A690",
+  "name": "D3DDevice_SetScreenExtentQueryMode_hook",
+  "tool": "RUN",
+  "verdict": "confirmed",
+  "evidence": "inserts the mode into 2B24 at bit 12, 2 bits, as the hook"
+ },
+ {
+  "asura": "829A2D08",
+  "rm": "82C5D5C8",
+  "name": "RAW hook (read its body)",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "the tool's 82C5D560 is D3DDevice_Clear, which converts the colour and calls this one; 22 game callers; default rect from the bound surface; Z read only with flag 0x10"
+ },
+ {
+  "asura": "829A3420",
+  "rm": "82C503B8",
+  "name": "RememberMe_D3DDevice_Resolve_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "the tool's 82C5DCC0 is the data cache flush (and 82C5E6A0 stores no copy register); this one stores RB_COPY_* 2A18-2A2C, 1052 instructions; the game calls it right before Swap with the front buffer"
+ },
+ {
+  "asura": "829AAF80",
+  "rm": "82C64230",
+  "name": "D3D_InitializeApiState_hook",
+  "tool": "NEAR",
+  "verdict": "corrected",
+  "evidence": "the tool's 82C65800 was wrong; stores the default declaration 3118-3160 as the hook; walks both state tables"
+ },
+ {
+  "asura": "829AB260",
+  "rm": "82C64510",
+  "name": "D3D_InitializePresentationParameters_hook",
+  "tool": "NONE",
+  "verdict": "found",
+  "evidence": "VdQueryVideoMode, front / back / depth surfaces at 3B80 / 3B84 / 3B7C, 0x7C bytes to 367C"
+ }
+]

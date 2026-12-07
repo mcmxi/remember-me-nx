@@ -51,7 +51,7 @@ namespace {
 constexpr u32 kE_OUTOFMEMORY = 0x8007000Eu;
 // D3DVIEWPORT9 {0, 0, 0xFFFF, 0xFFFF, 0.0, 1.0} in N&B's data (unk_82001744):
 // the whole surface.
-constexpr u32 kFullViewport = 0x821C29A8;
+constexpr u32 kFullViewport = 0x82268B88;
 // D3DRS_HIZWRITEENABLE's index in the render state table.
 constexpr u32 kRenderStateHiZWriteEnable = 97;
 
@@ -612,7 +612,7 @@ void D3DDevice_SetPixelShader_hook(u32 device, u32 shader) {
   native::SetPixelShader(native::DeviceAt(device), shader);
 }
 
-// Asura's Wrath LTCG draw, resolve, and export wrappers.
+// LTCG draw, resolve and export wrappers (from asura-nx; the arguments checked on Remember Me's code).
 void Asura_D3DDevice_DrawIndexedVertices_hook(u32 device, u32 primitive, u32 start_index, u32 index_count) {
   D3DDevice_DrawIndexedVertices_hook(device, primitive, 0, start_index, index_count);
 }
@@ -632,8 +632,11 @@ void Asura_D3DDevice_DrawTessellatedVertices_hook(u32 device, u32 primitive, u32
     QueueDraw(device, call, 0, 0);
 }
 
-void Asura_D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture, u32 point_va, u32 dest_slice) {
-  D3DDevice_Resolve_hook(device, flags, rect_va, dest_texture, point_va, 0, dest_slice, 0, 1.0, 0, 0, 0);
+// Remember Me's D3DDevice_Resolve keeps DestLevel (r8; Asura's LTCG build dropped it), DestSliceOrFace is in r9. The
+// clear colour, Z, stencil and parameters are dropped: no caller passes the clear flags (docs/remember-me-notes.md).
+void RememberMe_D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture, u32 point_va,
+                                       u32 dest_level, u32 dest_slice) {
+  D3DDevice_Resolve_hook(device, flags, rect_va, dest_texture, point_va, dest_level, dest_slice, 0, 1.0, 0, 0, 0);
 }
 
 void Asura_D3DDevice_BeginExport_hook(u32 device, u32 resource) {
@@ -646,17 +649,17 @@ void Asura_D3DDevice_EndExport_hook(u32 device, u32 resource) {
 
 } // namespace
 
-BANJO_RENUT_HOOK(sub_829995C0, D3DDevice_DrawVertices_hook);  // D3DDevice_DrawVertices
-BANJO_RENUT_HOOK(sub_829999D8, Asura_D3DDevice_DrawIndexedVertices_hook);  // D3DDevice_DrawIndexedVertices (4-arg LTCG)
+BANJO_RENUT_HOOK(sub_82C53E88, D3DDevice_DrawVertices_hook);  // D3DDevice_DrawVertices
+BANJO_RENUT_HOOK(sub_82C542A0, Asura_D3DDevice_DrawIndexedVertices_hook);  // D3DDevice_DrawIndexedVertices (4-arg LTCG)
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DA0F0, D3DDevice_DrawIndexedVertices_hook);
-BANJO_RENUT_HOOK(sub_82999E50, Asura_D3DDevice_DrawTessellatedVertices_hook);  // D3DDevice_DrawTessellatedVertices (4-arg)
+BANJO_RENUT_HOOK(sub_82C54718, Asura_D3DDevice_DrawTessellatedVertices_hook);  // D3DDevice_DrawTessellatedVertices (4-arg)
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DA9C0, D3DDevice_DrawIndexedTessellatedVertices_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D9758, D3DDevice_DrawVerticesUP_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263F2B8, D3DDevice_DrawIndexedVerticesUP_hook);
-BANJO_RENUT_HOOK(sub_82998BC0, D3DDevice_BeginVertices_hook);  // D3DDevice_BeginVertices
-// Asura's Wrath D3DDevice_BeginIndexedVertices (sub_82999080):
+BANJO_RENUT_HOOK(sub_82C53488, D3DDevice_BeginVertices_hook);  // D3DDevice_BeginVertices
+// Remember Me's D3DDevice_BeginIndexedVertices (sub_82C53948):
 // (r3=device, r4=prim, r5=base_vertex, r6=num_vertices, r7=index_count, r8=index_format, r9=stride, r10=ppIndexData, *(sp+84)=ppVertexData)
-BANJO_RENUT_HOOK_RAW(sub_82999080) {
+BANJO_RENUT_HOOK_RAW(sub_82C53948) {
   const u32 device = ctx.r3.u32;
   const u32 primitive = ctx.r4.u32;
   const i32 base_vertex = i32(ctx.r5.u32);
@@ -712,22 +715,23 @@ BANJO_RENUT_HOOK_RAW(sub_82999080) {
     FlushDeferredVertices(device);
   ctx.r3.u64 = 0;
 }
-// Asura's Wrath D3DDevice_ClearF (sub_829A2D08): (r3=device, r4=flags, r5=rect_va, r6=color_va, f1=Z), stencil=0
-BANJO_RENUT_HOOK_RAW(sub_829A2D08) {
+// Remember Me's D3DDevice_ClearF: (r3=device, r4=flags, r5=rect_va, r6=color_va, f1=Z, r8=stencil). Asura's LTCG build
+// dropped the stencil; ours passes it.
+BANJO_RENUT_HOOK_RAW(sub_82C5D5C8) {
   const u32 flags = ctx.r4.u32;
   const double z = (flags & 0x10u) ? ctx.f1.f64 : 1.0;
-  D3DDevice_ClearF_hook(ctx.r3.u32, flags, ctx.r5.u32, ctx.r6.u32, z, 0u, 0u);
+  D3DDevice_ClearF_hook(ctx.r3.u32, flags, ctx.r5.u32, ctx.r6.u32, z, 0u, ctx.r8.u32);
 }
 BANJO_RENUT_UNHOOKED_HOOK(sub_824F3248, D3DDevice_ClearF_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824F3370, D3DDevice_Clear_hook);
-BANJO_RENUT_HOOK(sub_829A3420, Asura_D3DDevice_Resolve_hook);  // D3DDevice_Resolve (6-arg LTCG)
+BANJO_RENUT_HOOK(sub_82C503B8, RememberMe_D3DDevice_Resolve_hook);  // D3DDevice_Resolve (7-arg LTCG)
 BANJO_RENUT_UNHOOKED_HOOK(sub_824F12B8, D3DDevice_Resolve_hook);
 BANJO_RENUT_UNHOOKED_HOOK_SHARED(sub_82246798, D3DDevice_BeginTiling_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_821E17C0, D3DDevice_EndTiling_hook);
-BANJO_RENUT_HOOK(sub_829910D8, Asura_D3DDevice_BeginExport_hook);  // D3DDevice_BeginExport (2-arg LTCG)
-BANJO_RENUT_HOOK(sub_829911F8, Asura_D3DDevice_EndExport_hook);  // D3DDevice_EndExport (2-arg LTCG)
+BANJO_RENUT_HOOK(sub_82C4A350, Asura_D3DDevice_BeginExport_hook);  // D3DDevice_BeginExport (2-arg LTCG)
+BANJO_RENUT_HOOK(sub_82C4A470, Asura_D3DDevice_EndExport_hook);  // D3DDevice_EndExport (2-arg LTCG)
 BANJO_RENUT_UNHOOKED_HOOK_SHARED(sub_82237FE8, D3DDevice_BeginExport_hook);
 BANJO_RENUT_UNHOOKED_HOOK_SHARED(sub_82237D80, D3DDevice_EndExport_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824E9428, D3DDevice_Present_hook);
-BANJO_RENUT_HOOK(sub_8299E848, D3DDevice_SetVertexShader_hook);  // D3DDevice_SetVertexShader
-BANJO_RENUT_HOOK(sub_8299E590, D3DDevice_SetPixelShader_hook);  // D3DDevice_SetPixelShader
+BANJO_RENUT_HOOK(sub_82C59090, D3DDevice_SetVertexShader_hook);  // D3DDevice_SetVertexShader
+BANJO_RENUT_HOOK(sub_82C58DD8, D3DDevice_SetPixelShader_hook);  // D3DDevice_SetPixelShader

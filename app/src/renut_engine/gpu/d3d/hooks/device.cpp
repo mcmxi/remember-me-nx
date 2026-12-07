@@ -95,8 +95,8 @@ REXCVAR_DEFINE_BOOL(banjo_renut_core_layout, false, "Banjo/Enhancements",
 using namespace renut::gpu;
 
 // Kernel exports the device code uses.
-// Asura's Wrath GetCurrentThreadId is sub_82B6A310 (`lwz r11,256(r13); lwz r3,332(r11); blr`).
-REX_IMPORT(__imp__sub_82B6A310, GuestGetCurrentThreadId, u32());
+// Remember Me's GetCurrentThreadId is sub_82F7C180 (`lwz r11,256(r13); lwz r3,332(r11); blr`).
+REX_IMPORT(__imp__sub_82F7C180, GuestGetCurrentThreadId, u32());
 REX_IMPORT(__imp__RtlInitializeCriticalSection, RtlInitializeCriticalSection, void(u32));
 REX_IMPORT(__imp__KeQueryPerformanceFrequency, KeQueryPerformanceFrequency, u32());
 REX_IMPORT(__imp__KeGetCurrentProcessType, KeGetCurrentProcessType, u32());
@@ -139,9 +139,9 @@ constexpr u32 kSideBufferSize = 0x12C0;
 // Set to -1 by the device-type-2 path.
 constexpr u32 kDeviceOffsetsMinusOne[] = {21968, 21972, 15340};
 constexpr u32 kDeviceTypeNoHardware = 2;
-// Copied from the global qword at 0x83212C38 into every device.
+// Copied from the global qword at 0x839FAA20 into every device.
 constexpr u32 kDeviceOffsetGlobalQword = 11008;  // 0x2B00
-constexpr u32 kGlobalQwordVa = 0x83212C38;
+constexpr u32 kGlobalQwordVa = 0x839FAA20;
 // Hardware-path fields: two critical sections, QueryPerformanceFrequency and
 // its reciprocal as floats, and 41 words set to -1.
 constexpr u32 kDeviceOffsetCriticalSection0 = 15348;
@@ -149,7 +149,7 @@ constexpr u32 kDeviceOffsetCriticalSection1 = 15376;
 constexpr u32 kDeviceOffsetPerfFrequency = 21996;
 constexpr u32 kDeviceOffsetTitleMinusOne = 23792;
 // Import slot holding the address of the kernel's VdGlobalDevice variable (KeGetCurrentProcessType() != 2).
-constexpr u32 kVdGlobalDeviceImportSlot = 0x820009EC;
+constexpr u32 kVdGlobalDeviceImportSlot = 0x820009F0;
 
 constexpr u32 kE_OUTOFMEMORY = 0x8007000Eu;
 
@@ -230,7 +230,7 @@ void XenonGpuInitialize(native::Device d) {
   d.SetW(0x2B24, 0xE);
 }
 
-// D3D::InitializeApiState (0x829AAF80).
+// D3D::InitializeApiState (0x82C64230).
 void InitializeApiState(native::Device d) {
   const u32 present_interval = d.W(0x36B0);
   const u32 behavior_flags2 = d.W(0x5F48);
@@ -268,7 +268,7 @@ void InitializeApiState(native::Device d) {
     native::SetShaderGPRAllocation(d, 0, 0, 0);
 }
 
-// sub_829A8FC0: the scaler parameters (D3DPRESENT_PARAMETERS +0x60) the
+// sub_82C62270: the scaler parameters (D3DPRESENT_PARAMETERS +0x60) the
 // device keeps.
 void SetScalerParameters(native::Device d, const be_u32 *scaler) {
   u32 copy[14] = {};
@@ -284,7 +284,7 @@ void SetGammaRamp(native::Device d, const u16 *ramp);
 void SetPWLGamma(native::Device d, const u16 *pwl);
 
 // BOOL D3D::InitializePresentationParameters(CDevice*, D3DPRESENT_PARAMETERS*)
-// [0x829AB260].
+// [0x82C64510].
 bool InitializePresentationParameters(native::Device d, u32 parameters_va) {
   const auto *p = GuestPtr<const be_u32>(parameters_va);
   if (!p)
@@ -307,10 +307,11 @@ bool InitializePresentationParameters(native::Device d, u32 parameters_va) {
 
   rex::system::X_VIDEO_MODE mode{};
   rex::kernel::xboxkrnl::VdQueryVideoMode(&mode);
-  d.SetW(0x55B8, u32(mode.display_width));
+  // XDK 2.0.21173: these four are 8 bytes further than in asura-nx (Remember Me's sub_82C64510).
   d.SetW(0x55C0, u32(mode.display_width));
-  d.SetW(0x55C4, u32(i64(float(mode.refresh_rate) + 0.5f)));
-  d.SetW(0x55BC, u32(mode.display_height));
+  d.SetW(0x55C8, u32(mode.display_width));
+  d.SetW(0x55CC, u32(i64(float(mode.refresh_rate) + 0.5f)));
+  d.SetW(0x55C4, u32(mode.display_height));
 
   if (!p[15])  // DisableAutoFrontBuffer
     RGPU_ERROR("InitializePresentationParameters: an automatic front buffer is not supported");
@@ -362,7 +363,7 @@ bool InitializePresentationParameters(native::Device d, u32 parameters_va) {
   return true;
 }
 
-// The hardware path (D3D__InitializeHardwareDevice 0x829ABA98) minus the GPU:
+// The hardware path (D3D__InitializeHardwareDevice 0x82C64D48) minus the GPU:
 // the device becomes the one D3D internals find through VdGlobalDevice, and
 // gets the presentation state and per-device fields they read.
 bool InitializeTitleDevice(native::Device d, u32 present_parameters) {
@@ -385,7 +386,7 @@ bool InitializeTitleDevice(native::Device d, u32 present_parameters) {
   return !present_parameters || InitializePresentationParameters(d, present_parameters);
 }
 
-// D3D's CDevice teardown (0x8299F1A0) for our devices: they carry the
+// D3D's CDevice teardown (0x82C599E8) for our devices: they carry the
 // no-hardware flag, which skips everything but unbinding.
 void UninitializeDevice(native::Device d) {
   if (d.W(native::off::Ring))
@@ -1103,7 +1104,7 @@ void D3DDevice_GetDisplayMode_hook(u32 device_va, u32 /*swap_chain*/, mapped_u32
     return;
   mode[0] = d.W(0x367C);
   mode[1] = d.W(0x3680);
-  mode[2] = d.W(0x55C4);
+  mode[2] = d.W(0x55CC);
   mode[3] = d.W(0x3684);
 }
 
@@ -1351,7 +1352,7 @@ void SetFence(u32 device_va) {
   if (bytes[kDeviceOffsetFlags2] & kDeviceFlagImmediateFences) {
     Device d = DeviceAt(device_va);
     const u32 fence = d.W(off::FenceTag);
-    if (!d.W(0x55B0)) {
+    if (!d.W(0x55B4)) {  // XDK 2.0.21173 (Remember Me's sub_82C52498); asura-nx has 0x55B0
       if (auto *completion = GuestPtr<be_u32>(d.W(off::FenceCompletion))) {
         completion[0] = fence;
         completion[1] = (d.W(0x3BDC) & 3) | d.W(off::Ring);
@@ -1366,16 +1367,23 @@ void SetFence(u32 device_va) {
 
 } // namespace renut::gpu::native
 
-// Asura's Wrath LTCG Direct3D_CreateDevice (sub_8299F0B8) takes only (r3 = pPresentParameters),
-// hardcodes DeviceType=1, BehaviorFlags=0x0C000001, and writes the device pointer to 0x83283A70.
+// Remember Me's D3DDevice_Swap takes (device, front buffer): LTCG dropped pParameters, r5 is whatever the caller left.
+namespace {
+void RememberMe_D3DDevice_Swap_hook(u32 device_va, u32 front_buffer) {
+  D3DDevice_Swap_hook(device_va, front_buffer, 0);
+}
+} // namespace
+
+// The LTCG Direct3D_CreateDevice (Remember Me's sub_82C59900, as Asura's) takes only (r3 = pPresentParameters),
+// hardcodes DeviceType=1, BehaviorFlags=0x0C000001, and writes the device pointer to 0x83A6D774.
 namespace {
 u32 Asura_Direct3D_CreateDevice_hook(u32 present_parameters) {
-  constexpr u32 kAsuraGlobalDeviceVa = 0x83283A70u;
-  auto *out = GuestPtr<be_u32>(kAsuraGlobalDeviceVa);
+  constexpr u32 kGameGlobalDeviceVa = 0x83A6D774u;
+  auto *out = GuestPtr<be_u32>(kGameGlobalDeviceVa);
   if (out)
     *out = 0u;
   return Direct3D_CreateDevice_hook(0u, 1u, 0u, 0x0C000001u, present_parameters,
-                                    mapped_u32(out, kAsuraGlobalDeviceVa));
+                                    mapped_u32(out, kGameGlobalDeviceVa));
 }
 } // namespace
 
@@ -1385,30 +1393,30 @@ BANJO_RENUT_UNHOOKED_HOOK(sub_824D0430, D3DDevice_AcquireThreadOwnership_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D0470, D3DDevice_ReleaseThreadOwnership_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824E6410, D3DDevice_GetDeviceCaps_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_82641498, D3DDevice_GetDisplayMode_hook);
-BANJO_RENUT_HOOK(sub_829986D0, D3DDevice_BlockOnFence_hook);  // D3DDevice_BlockOnFence
+BANJO_RENUT_HOOK(sub_82C52F98, D3DDevice_BlockOnFence_hook);  // D3DDevice_BlockOnFence
 BANJO_RENUT_UNHOOKED_HOOK(sub_824E89E8, D3D_SynchronizeToPresentationInterval_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263D4B8, D3DResource_GetDevice_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_82BC8078, D3D_IsFusion_hook);
-BANJO_RENUT_HOOK(sub_82994960, D3DDevice_SetGammaRamp_hook);  // D3DDevice_SetGammaRamp (2-arg: device, ramp)
-BANJO_RENUT_HOOK(sub_82994A30, D3DDevice_SetPWLGamma_hook);  // D3DDevice_SetPWLGamma (2-arg: device, pwl)
-BANJO_RENUT_HOOK(sub_8299F0B8, Asura_Direct3D_CreateDevice_hook);  // Direct3D_CreateDevice (1-arg LTCG)
+BANJO_RENUT_HOOK(sub_82C4FBE0, D3DDevice_SetGammaRamp_hook);  // D3DDevice_SetGammaRamp (2-arg: device, ramp)
+BANJO_RENUT_HOOK(sub_82C4FCB0, D3DDevice_SetPWLGamma_hook);  // D3DDevice_SetPWLGamma (2-arg: device, pwl)
+BANJO_RENUT_HOOK(sub_82C59900, Asura_Direct3D_CreateDevice_hook);  // Direct3D_CreateDevice (1-arg LTCG)
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D0598, Direct3D_CreateDevice_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D0368, D3DDevice_Release_hook);
-BANJO_RENUT_HOOK(sub_829915C0, D3D_XenonGpu_Initialize_hook);  // D3D_XenonGpu_Initialize
-BANJO_RENUT_HOOK(sub_829AAF80, D3D_InitializeApiState_hook);  // D3D_InitializeApiState
-BANJO_RENUT_HOOK(sub_829AB260, D3D_InitializePresentationParameters_hook);  // D3D_InitializePresentationParameters
-BANJO_RENUT_HOOK(sub_8299F1A0, D3D_CDevice_Uninitialize_hook);  // D3D_CDevice_Uninitialize
-BANJO_RENUT_HOOK(sub_82998140, KickOff_hook);  // D3D_CDevice_KickOff
+BANJO_RENUT_HOOK(sub_82C69AA0, D3D_XenonGpu_Initialize_hook);  // D3D_XenonGpu_Initialize
+BANJO_RENUT_HOOK(sub_82C64230, D3D_InitializeApiState_hook);  // D3D_InitializeApiState
+BANJO_RENUT_HOOK(sub_82C64510, D3D_InitializePresentationParameters_hook);  // D3D_InitializePresentationParameters
+BANJO_RENUT_HOOK(sub_82C599E8, D3D_CDevice_Uninitialize_hook);  // D3D_CDevice_Uninitialize
+BANJO_RENUT_HOOK(sub_82C52A08, KickOff_hook);  // D3D_CDevice_KickOff
 BANJO_RENUT_UNHOOKED_HOOK(sub_824E0110, KickOffSegment_hook);
-BANJO_RENUT_HOOK(sub_82996C20, BeginRingBig_hook);  // D3D_CDevice_BeginRingBig
+BANJO_RENUT_HOOK(sub_82C51428, BeginRingBig_hook);  // D3D_CDevice_BeginRingBig
 BANJO_RENUT_UNHOOKED_HOOK(sub_8255A200, BeginRingManual_hook);
-BANJO_RENUT_HOOK(sub_82996F28, RingBufferDeviceAllocate_hook);  // D3D_RingBufferDeviceAllocate
-BANJO_RENUT_HOOK(sub_82997158, AllocateInlineData_hook);  // D3D_CDevice_AllocateInlineData
-BANJO_RENUT_HOOK(sub_829987C8, D3DDevice_SetRingBufferParameters_hook);  // D3DDevice_SetRingBufferParameters
-BANJO_RENUT_HOOK(sub_8299B330, D3DDevice_Swap_hook);  // D3DDevice_Swap
+BANJO_RENUT_HOOK(sub_82C517F0, RingBufferDeviceAllocate_hook);  // D3D_RingBufferDeviceAllocate
+BANJO_RENUT_HOOK(sub_82C51A20, AllocateInlineData_hook);  // D3D_CDevice_AllocateInlineData
+BANJO_RENUT_HOOK(sub_82C53090, D3DDevice_SetRingBufferParameters_hook);  // D3DDevice_SetRingBufferParameters
+BANJO_RENUT_HOOK(sub_82C55BF8, RememberMe_D3DDevice_Swap_hook);  // D3DDevice_Swap (2-arg LTCG)
 BANJO_RENUT_UNHOOKED_HOOK_SHARED(sub_82640818, D3DDevice_BeginCommandBuffer_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_82640DE8, D3DDevice_EndCommandBuffer_hook);
 BANJO_RENUT_UNHOOKED_HOOK_SHARED(sub_821F1A78, D3DDevice_RunCommandBuffer_hook);
-BANJO_RENUT_HOOK(sub_82998240, BlockOnFence_hook);  // D3D_CDevice_BlockOnFence
-BANJO_RENUT_UNHOOKED_HOOK(sub_829909A0, CBlocker_Check_hook);  // D3D_CBlocker_Check (not standalone)
-BANJO_RENUT_HOOK(sub_82998738, IsFencePending_hook);  // D3DDevice_IsFencePending
+BANJO_RENUT_HOOK(sub_82C52B08, BlockOnFence_hook);  // D3D_CDevice_BlockOnFence
+BANJO_RENUT_UNHOOKED_HOOK(sub_82C49C18, CBlocker_Check_hook);  // D3D_CBlocker_Check (not standalone)
+BANJO_RENUT_HOOK(sub_82C53000, IsFencePending_hook);  // D3DDevice_IsFencePending

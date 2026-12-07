@@ -1056,10 +1056,10 @@ const VertexDeclarationRecord *AsuraDeclarationRecord(u32 guest_decl) {
 }
 }  // namespace renut::gpu
 
-// Asura's Wrath XGSetVertexDeclarationHeader (sub_8299EA18): (r3 = pVertexElements, r4 = pDeclaration)
-BANJO_RENUT_HOOK_RAW(sub_8299EA18) {
+// Remember Me's XGSetVertexDeclarationHeader (sub_82C59260): (r3 = pVertexElements, r4 = pDeclaration)
+BANJO_RENUT_HOOK_RAW(sub_82C59260) {
   const u32 elements = ctx.r3.u32, decl = ctx.r4.u32;
-  __imp__sub_8299EA18(ctx, base);
+  __imp__sub_82C59260(ctx, base);
   auto *el = GuestPtr<GuestVertexElement>(elements);
   if (!el || !decl)
     return;
@@ -1073,7 +1073,7 @@ BANJO_RENUT_HOOK_RAW(sub_8299EA18) {
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D6120, D3DDevice_CreateVertexShader_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D6010, D3DDevice_CreatePixelShader_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D4C50, D3DDevice_CreateVertexDeclaration_hook);
-BANJO_RENUT_HOOK(sub_8299DE78, Asura_D3DVertexShader_Bind_hook);  // D3DVertexShader_Bind (4-arg LTCG)
+BANJO_RENUT_HOOK(sub_82C586C0, Asura_D3DVertexShader_Bind_hook);  // D3DVertexShader_Bind (4-arg LTCG)
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263FBD0, D3DVertexShader_Bind_hook);
-BANJO_RENUT_HOOK(sub_8299E750, XGRegisterVertexShader_hook);  // XGRegisterVertexShader
-BANJO_RENUT_HOOK(sub_8299E558, XGRegisterPixelShader_hook);  // XGRegisterPixelShader
+BANJO_RENUT_HOOK(sub_82C58F98, XGRegisterVertexShader_hook);  // XGRegisterVertexShader
+BANJO_RENUT_HOOK(sub_82C58DA0, XGRegisterPixelShader_hook);  // XGRegisterPixelShader

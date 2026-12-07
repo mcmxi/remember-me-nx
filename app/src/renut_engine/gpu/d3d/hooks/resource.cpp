@@ -47,8 +47,8 @@ using namespace renut::gpu;
 
 // N&B's XMemFree (0x822089F0), its own allocator (not D3D code): for the
 // memory of resources N&B's code allocated itself.
-// Asura's Wrath XMemFree is sub_82B73D00.
-REX_IMPORT(__imp__sub_82B73D00, GameXMemFree, void(u32, u32));
+// Remember Me's XMemFree is sub_82F859B8.
+REX_IMPORT(__imp__sub_82F859B8, GameXMemFree, void(u32, u32));
 // The kernel's physical memory, as XPhysicalAlloc / XPhysicalFree use it.
 REX_IMPORT(__imp__MmAllocatePhysicalMemoryEx, MmAllocatePhysicalMemoryEx,
            u32(u32, u32, u32, u32, u32, u32));
@@ -99,7 +99,7 @@ void FreeHeader(u32 va) {
 // Resource data: XMemAlloc's physical path for its attributes (0x822346A8:
 // the alignment from bits 24-27, the protection from bits 28-29), then
 // XPhysicalAlloc (0x826F1FB8), which asks the kernel. 0 on failure.
-constexpr u32 kGameNoLargePagesVa = 0x832269D4;  // XPhysicalAlloc drops MEM_LARGE_PAGES while set
+constexpr u32 kGameNoLargePagesVa = 0x83A10698;  // XPhysicalAlloc drops MEM_LARGE_PAGES while set
 
 u32 AllocPhysical(u32 size, u32 attributes) {
   static constexpr u32 kAlignment[16] = {4,    4,    4,     8,     16,    32,     64,     128,
@@ -124,7 +124,7 @@ void FreePhysical(u32 va) {
 
 // The GPU format table (word_82005200): per D3D format low 6 bits, bits per
 // pixel in the low byte, flags in the high one.
-constexpr u32 kFormatTable = 0x821C2928;
+constexpr u32 kFormatTable = 0x82268B08;
 
 u16 FormatTableEntry(u32 format) {
   const auto *table = GuestPtr<const be_u16>(kFormatTable);
@@ -135,8 +135,8 @@ u32 FormatBitsPerPixel(u32 format) {
   return FormatTableEntry(format) & 0xFF;
 }
 
-// The word at 0x83284518: set while a depth surface owns the HiZ memory.
-constexpr u32 kHiZOwnerVa = 0x83284518;
+// The word at 0x83A6E208: set while a depth surface owns the HiZ memory.
+constexpr u32 kHiZOwnerVa = 0x83A6E208;
 
 u32 LoadU32(u32 va) {
   const auto *p = GuestPtr<const be_u32>(va);
@@ -1731,51 +1731,51 @@ u32 AddRefResource(u32 resource) {
 
 } // namespace renut::gpu::native
 
-BANJO_RENUT_HOOK(sub_82996788, D3DDevice_CreateSurface_hook);  // D3DDevice_CreateSurface
-BANJO_RENUT_HOOK(sub_82990150, D3DResource_Destroy_hook);  // D3DResource_Destroy
-BANJO_RENUT_HOOK(sub_82990768, D3D_UnlockResource_hook);  // D3D_UnlockResource (3-arg: resource, base_address, mip_address)
+BANJO_RENUT_HOOK(sub_82C4C468, D3DDevice_CreateSurface_hook);  // D3DDevice_CreateSurface
+BANJO_RENUT_HOOK(sub_82C493C8, D3DResource_Destroy_hook);  // D3DResource_Destroy
+BANJO_RENUT_HOOK(sub_82C499E0, D3D_UnlockResource_hook);  // D3D_UnlockResource (3-arg: resource, base_address, mip_address)
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB448, D3D_UnlockResource_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB7B0, D3DVertexBuffer_Unlock_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D0700, D3DSurface_UnlockRect_hook);
-BANJO_RENUT_HOOK(sub_82990448, LockResource_hook);  // D3D_LockResource
+BANJO_RENUT_HOOK(sub_82C496C0, LockResource_hook);  // D3D_LockResource
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB760, D3DVertexBuffer_Lock_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB870, D3DIndexBuffer_Lock_hook);
-BANJO_RENUT_HOOK(sub_82995DF8, D3D_LockSurface_hook);  // D3D_LockSurface
-BANJO_RENUT_HOOK(sub_82995EB8, D3D_Lock2DSurface_hook);  // D3D_Lock2DSurface
+BANJO_RENUT_HOOK(sub_82C4BAD8, D3D_LockSurface_hook);  // D3D_LockSurface
+BANJO_RENUT_HOOK(sub_82C4BB98, D3D_Lock2DSurface_hook);  // D3D_Lock2DSurface
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D1A70, D3D_Lock3DSurface_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263E958, D3DArrayTexture_LockRect_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D2148, D3DLineTexture_LockRect_hook);
-BANJO_RENUT_UNHOOKED_HOOK(sub_82996948, D3DSurface_LockRect_hook);  // D3DSurface_LockRect (not standalone)
+BANJO_RENUT_UNHOOKED_HOOK(sub_82C4C628, D3DSurface_LockRect_hook);  // D3DSurface_LockRect (not standalone)
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D2620, D3DVolume_LockBox_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263EA48, D3D_Lock3DSurface_hook);
-BANJO_RENUT_HOOK(sub_82990980, D3DResource_AddRef_hook);  // D3DResource_AddRef
-BANJO_RENUT_HOOK(sub_829909F8, D3DResource_Release_hook);  // D3DResource_Release
-BANJO_RENUT_HOOK(sub_82990A78, D3DResource_GetType_hook);  // D3DResource_GetType
-BANJO_RENUT_HOOK(sub_829968F0, D3DSurface_GetDesc_hook);  // D3DSurface_GetDesc
+BANJO_RENUT_HOOK(sub_82C49BF8, D3DResource_AddRef_hook);  // D3DResource_AddRef
+BANJO_RENUT_HOOK(sub_82C49C70, D3DResource_Release_hook);  // D3DResource_Release
+BANJO_RENUT_HOOK(sub_82C49CF0, D3DResource_GetType_hook);  // D3DResource_GetType
+BANJO_RENUT_HOOK(sub_82C4C5D0, D3DSurface_GetDesc_hook);  // D3DSurface_GetDesc
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D25D8, D3DVolume_GetDesc_hook);
-BANJO_RENUT_HOOK(sub_82995778, Get2DSurfaceDesc);  // D3D_Get2DSurfaceDesc
+BANJO_RENUT_HOOK(sub_82C4B458, Get2DSurfaceDesc);  // D3D_Get2DSurfaceDesc
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263E970, Get2DSurfaceDesc);
-BANJO_RENUT_HOOK(sub_82995878, Get3DSurfaceDesc);  // D3D_Get3DSurfaceDesc
+BANJO_RENUT_HOOK(sub_82C4B558, Get3DSurfaceDesc);  // D3D_Get3DSurfaceDesc
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263E978, Get3DSurfaceDesc);
-BANJO_RENUT_HOOK(sub_829953A8, LevelLayout_hook);  // D3D_GetLevelLayout
-BANJO_RENUT_HOOK(sub_82995978, SubresourceLayout_hook);  // D3D_GetSubresourceLayout
-BANJO_RENUT_UNHOOKED_HOOK(sub_82996580, D3DBaseTexture_GetLevelCount_hook);  // D3DBaseTexture_GetLevelCount (not standalone)
+BANJO_RENUT_HOOK(sub_82C4B088, LevelLayout_hook);  // D3D_GetLevelLayout
+BANJO_RENUT_HOOK(sub_82C4B658, SubresourceLayout_hook);  // D3D_GetSubresourceLayout
+BANJO_RENUT_UNHOOKED_HOOK(sub_82C4C190, D3DBaseTexture_GetLevelCount_hook);  // D3DBaseTexture_GetLevelCount (not standalone)
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263E960, D3DArrayTexture_GetArraySize_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D06E8, D3DArrayTexture_UnlockRect_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB8B8, D3DConstantBuffer_Unlock_hook);
-BANJO_RENUT_HOOK(sub_82996590, D3DTexture_GetSurfaceLevel_hook);  // D3DTexture_GetSurfaceLevel
+BANJO_RENUT_HOOK(sub_82C4C268, D3DTexture_GetSurfaceLevel_hook);  // D3DTexture_GetSurfaceLevel
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D2160, D3DCubeTexture_GetCubeMapSurface_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D2228, D3DVolumeTexture_GetVolumeLevel_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB698, D3DDevice_CreateVertexBuffer_hook);
 BANJO_RENUT_UNHOOKED_HOOK(sub_824DB7C0, D3DDevice_CreateIndexBuffer_hook);
-BANJO_RENUT_HOOK(sub_82996668, D3DDevice_CreateTexture_hook);  // D3DDevice_CreateTexture (8-arg: w,h,d,levels,usage,fmt,pool,type)
+BANJO_RENUT_HOOK(sub_82C4C348, D3DDevice_CreateTexture_hook);  // D3DDevice_CreateTexture (8-arg: w,h,d,levels,usage,fmt,pool,type)
 BANJO_RENUT_UNHOOKED_HOOK(sub_824D22D8, D3DDevice_CreateTexture_hook);
-BANJO_RENUT_HOOK(sub_82995F48, SetTextureHeader_hook);  // D3D_SetTextureHeader
-BANJO_RENUT_HOOK(sub_82996240, Asura_SetSurfaceHeader_hook);  // D3D_SetSurfaceHeader
-BANJO_RENUT_HOOK(sub_82994D98, FindTextureSize_hook);  // D3D_FindTextureSize (14-arg)
-BANJO_RENUT_UNHOOKED_HOOK(sub_82994D10, GetMaxMipLevels_hook);  // pure math helper (native PPC sub_82994BF0)
-BANJO_RENUT_UNHOOKED_HOOK(sub_82995118, GetTextureDimensions_hook);  // pure math helper (native PPC sub_82995118)
-BANJO_RENUT_HOOK(sub_829951B0, GetGpuTextureDimensions_hook);  // D3D_GetGpuTextureDimensions (GPUTEXTURE_FETCH_CONSTANT*)
-BANJO_RENUT_HOOK(sub_82994B58, BlockSizeOfGpuFormat_hook);  // D3D_BlockSizeOfGpuFormat
-BANJO_RENUT_HOOK(sub_82994C78, AlignTextureDimensions_hook);  // D3D_AlignTextureDimensions (7-arg)
-BANJO_RENUT_UNHOOKED_HOOK(sub_82995250, GetMipTailLevelOffsetCoords_hook);  // pure math helper (native PPC sub_82995250)
+BANJO_RENUT_HOOK(sub_82C4BC28, SetTextureHeader_hook);  // D3D_SetTextureHeader
+BANJO_RENUT_HOOK(sub_82C4BF20, Asura_SetSurfaceHeader_hook);  // D3D_SetSurfaceHeader
+BANJO_RENUT_HOOK(sub_82C4AA78, FindTextureSize_hook);  // D3D_FindTextureSize (14-arg)
+BANJO_RENUT_UNHOOKED_HOOK(sub_82C4A8D0, GetMaxMipLevels_hook);  // pure math helper (native PPC sub_82994BF0)
+BANJO_RENUT_UNHOOKED_HOOK(sub_82C4ADF8, GetTextureDimensions_hook);  // pure math helper (native PPC sub_82C4ADF8)
+BANJO_RENUT_HOOK(sub_82C4AE90, GetGpuTextureDimensions_hook);  // D3D_GetGpuTextureDimensions (GPUTEXTURE_FETCH_CONSTANT*)
+BANJO_RENUT_HOOK(sub_82C4A838, BlockSizeOfGpuFormat_hook);  // D3D_BlockSizeOfGpuFormat
+BANJO_RENUT_HOOK(sub_82C4A958, AlignTextureDimensions_hook);  // D3D_AlignTextureDimensions (7-arg)
+BANJO_RENUT_UNHOOKED_HOOK(sub_82C4AF30, GetMipTailLevelOffsetCoords_hook);  // pure math helper (native PPC sub_82C4AF30)

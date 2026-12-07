@@ -728,8 +728,8 @@ constexpr SamplerStateFn kSamplerStateFns[kSamplerStates] = {
 };
 
 // Asura's Wrath state tables: {getter, setter, default} per state.
-constexpr u32 kRenderStateTable = 0x831FE158;  // RS 10..100 starts at 0x831FE1D0
-constexpr u32 kSamplerStateTable = 0x831FE618;
+constexpr u32 kRenderStateTable = 0x839E8248;  // RS 10..100 starts at 0x839E82C0
+constexpr u32 kSamplerStateTable = 0x839E8708;
 constexpr u32 kTextureSamplers = 26;
 
 u32 TableWord(u32 table, u32 index, u32 field) {
@@ -1372,7 +1372,7 @@ namespace {
 
 // Per D3DFORMAT (low 6 bits) its format description; 0xF00 marks a float
 // depth format.
-constexpr u32 kFormatTable = 0x821C2928;
+constexpr u32 kFormatTable = 0x82268B08;
 // The register packets between RB_COPY_CONTROL and RB_COPY_DEST_INFO.
 constexpr u32 kCopyControl = 0x2A18;
 constexpr u32 kCopyDestInfo = 0x2A24;
@@ -1619,8 +1619,8 @@ constexpr u32 kExportAddress = 0x2898;       // [Index]: the stream's GPU addres
 constexpr u32 kExportCount = 0x3650;         // BeginExports not yet ended
 constexpr u32 kExportNanVertexDone = 0x3654;
 constexpr u32 kExportFlags = 0x3658;
-constexpr u32 kSkipExportNanVertex = 0x83297914;
-constexpr u32 kSkipExport512Pixels = 0x83297918;
+constexpr u32 kSkipExportNanVertex = 0x83A83D14;
+constexpr u32 kSkipExport512Pixels = 0x83A83D18;
 
 u32 GuestWord(u32 va) {
   if (!va)
