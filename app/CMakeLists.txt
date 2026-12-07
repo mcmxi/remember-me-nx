@@ -195,16 +195,13 @@ endif()
 # shader harvest): src/katamari_keys.cpp defines the keys of those files that the kept ones still read.
 # renut-ultimate (2026-11-20, port 193): the game's name in the build stamp (src/build_stamp.cpp) and the NRO's title. A
 # port sets its own here.
-set(RENUT_GAME_NAME "Asura's Wrath")
+set(RENUT_GAME_NAME "Remember Me")
 
 set(RENUT_SOURCES
     src/main.cpp
     src/build_stamp.cpp  # port 193: the build stamp, the first line of every log (cmake/build_stamp.cmake)
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
     src/blur_small_alloc.cpp  # blur-nx (2026-11-17, #220; port 151): small C++ allocations per thread (Switch; 32 MB)
-    src/game/frame_rate.cpp
-    src/game/skip_intro.cpp
-    src/input/pad_remap.cpp
     # katamari-nx (2026-10-31): DLC packages in the "dlc" folder next to the NRO installed at start (reNut upstream's).
     src/renut_engine/dlc_install.cpp
 	src/renut_engine/FPS.cpp
@@ -234,20 +231,6 @@ set(RENUT_SOURCES
     src/cpu/blur_microbench.cpp
     # Asura's Wrath stubs and keys (replaces Katamari/Banjo-specific hot guest copies)
     src/asura_keys.cpp
-    src/asura_startup_overlay.cpp
-    src/cpu/banjo_hot_guest.cpp
-    src/cpu/banjo_hot_shard_0.cpp
-    src/cpu/banjo_hot_shard_1.cpp
-    src/cpu/banjo_hot_shard_2.cpp
-    src/cpu/banjo_hot_shard_3.cpp
-    src/cpu/banjo_hot_shard_4.cpp
-    src/cpu/banjo_hot_shard_5.cpp
-    src/cpu/banjo_hot_shard_6.cpp
-    src/cpu/banjo_hot_shard_7.cpp
-    src/cpu/banjo_hot_shard_8.cpp
-    src/cpu/banjo_hot_shard_9.cpp
-    src/cpu/banjo_hot_shard_10.cpp
-    src/cpu/banjo_hot_shard_11.cpp
     src/profiler/banjo_pc_profiler.cpp
     # PNG captures of the presented game image (nfsmw_captura_cada_s), from nfsmw-nx: for testing.
     src/native/nfsmw_nativo_captura.cpp
@@ -264,7 +247,7 @@ if(REXGLUE_PLATFORM_SWITCH)
         src/banjo_pgo.cpp)
 else()
     list(APPEND RENUT_SOURCES
-        src/renut_engine/mnk_controls.cpp
+        src/renut_engine/mnk_controls_switch.cpp  # no-op hooks: mnk_controls.cpp has another game's addresses
         # Switch profiler counters the native renderer calls (no-ops on PC).
         src/me/me_pc_stubs.cpp
         # Sampling CPU profiler for PC tests, from nfsmw-nx (nfsmw_perfil_pc_desde_s; logs/perfil_pc.csv).
@@ -295,10 +278,6 @@ add_custom_target(renut_build_stamp
 add_dependencies(renut renut_build_stamp)
 target_include_directories(renut PRIVATE "${RENUT_BUILD_STAMP_DIR}")
 set_source_files_properties(src/build_stamp.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-set_source_files_properties(src/asura_startup_overlay.cpp PROPERTIES
-    SKIP_PRECOMPILE_HEADERS ON
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/installing.jpg;${CMAKE_CURRENT_SOURCE_DIR}/assets/intro_anim.bin"
-)
 
 # GPU_PLUGINS stages the emulated-GPU backend (rexgpu-xenos.dll) next to the exe.
 # It is only used when the gpu_plugin cvar is "xenos"; empty means no GPU at all
@@ -367,19 +346,6 @@ endif()
 # the any-mode helper counts stay complete.
 # 2026-10-22: the bulk shards are the same kind of code (BANJO_HOT_SOURCES: every file that compiles copies).
 set(BANJO_HOT_SOURCES
-    src/cpu/banjo_hot_guest.cpp
-    src/cpu/banjo_hot_shard_0.cpp
-    src/cpu/banjo_hot_shard_1.cpp
-    src/cpu/banjo_hot_shard_2.cpp
-    src/cpu/banjo_hot_shard_3.cpp
-    src/cpu/banjo_hot_shard_4.cpp
-    src/cpu/banjo_hot_shard_5.cpp
-    src/cpu/banjo_hot_shard_6.cpp
-    src/cpu/banjo_hot_shard_7.cpp
-    src/cpu/banjo_hot_shard_8.cpp
-    src/cpu/banjo_hot_shard_9.cpp
-    src/cpu/banjo_hot_shard_10.cpp
-    src/cpu/banjo_hot_shard_11.cpp
 )
 if(BANJO_GENERATED_MATH_FLAGS AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     set_property(SOURCE ${BANJO_HOT_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -fno-math-errno)
