@@ -904,7 +904,11 @@ ConstantFolding::tryCollapseChainedMULs(Instruction *mul2,
             mul2->def(0).replace(mul1->getDef(0), false);
             mul1->saturate = mul2->saturate;
          } else
-         if (prog->getTarget()->isPostMultiplySupported(OP_MUL, f, e)) {
+         // Port 521 (lp3-nx's uam patch 9, 2026-11-27, chained-MUL postFactor): mul1's own postFactor, from an earlier
+         // "b = mul a, imm; d = mul b, c" fold below, is part of the product. Upstream checked f alone and overwrote that
+         // postFactor with e, losing a power of two (Lost Planet 3's DOF downsample PS 3A34F86A69F1CAB5: rgb x4). The
+         // combined exponent is checked now; out of +-3 there is no fold and mul2 stays. tools/tests/uam_chained_mul_test.py.
+         if (prog->getTarget()->isPostMultiplySupported(OP_MUL, f * exp2f(mul1->postFactor), e)) {
             // c = mul a, b
             // d = mul c, imm   -> d = mul_x_imm a, b
             mul1->postFactor = e;
@@ -930,7 +934,8 @@ ConstantFolding::tryCollapseChainedMULs(Instruction *mul2,
       if (insn->op == OP_MUL && insn->dType == TYPE_F32)
          if (!insn->src(s2).mod && !insn->src(t2).getImmediate(imm1))
             mul2 = insn;
-      if (mul2 && prog->getTarget()->isPostMultiplySupported(OP_MUL, f, e)) {
+      // Port 521 (lp3-nx's uam patch 9): likewise the consumer's own postFactor (from an earlier fold into it).
+      if (mul2 && prog->getTarget()->isPostMultiplySupported(OP_MUL, f * exp2f(mul2->postFactor), e)) {
          mul2->postFactor = e;
          mul2->setSrc(s2, mul1->src(t));
          if (f < 0)
