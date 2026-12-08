@@ -31,7 +31,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ZSTD = r'C:\devkitPro\msys2\usr\bin\zstd.exe'
+ZSTD = os.path.join(os.path.dirname(ROOT), 'toolchain', 'msys64', 'usr', 'bin', 'zstd.exe')  # remember-me-nx: this PC's
 
 
 def fwd(p):
