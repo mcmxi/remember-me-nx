@@ -1,6 +1,9 @@
 # Remember Me: one PC run of renut.exe under RenderDoc's Vulkan layer, one capture at each -Times second
 # (tools/rdc_trigger.py inside qrenderdoc, as tools/run_ryujinx_rdc.ps1 does for the emulator).
 #   powershell -File tools/rm_pc_rdc.ps1 -Name title -Times "31" -Seconds 60 [-User pc_user] [-Extra "..."]
+# No trigger.txt: qrenderdoc waits in its first-run window. In %APPDATA%\qrenderdoc\UI.config (qrenderdoc closed):
+# Analytics_TotalOptOut true, CheckUpdate_AllowChecks false, Tips_HasSeenFirst true (2026-12-07).
+# Episode 1 under RenderDoc: the driver reset as the level started (nvlddmkm 153) and the captures were black. The title works.
 param([string]$Name = "rdc", [string]$Times = "31", [int]$Seconds = 60, [string]$User = "pc_user", [string]$Extra = "")
 $root = Split-Path -Parent $PSScriptRoot
 $rdc = if ($env:RENDERDOC_DIR) { $env:RENDERDOC_DIR } else { "I:\x360-ports\toolchain\RenderDoc_1.46_64" }

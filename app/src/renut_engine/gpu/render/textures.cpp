@@ -1305,6 +1305,9 @@ void CopyStackedResolve(HostTexture &t, HostTexture &source) {
   const uint32_t copy_w =
       std::min({t.scale.Size(t.width), t.alloc_width, source.alloc_width});
   const uint32_t copy_h = std::min(t.scale.Size(t.height), t.alloc_height);
+  // remember-me-nx (2026-12-07): the slices' offsets below are Coord, not Size:
+  // Size is 1 at least, so slice 0 was read one row down, which put the colour
+  // grading table's green one step up where red or blue is dark (Episode 1).
   const uint32_t layers = StackedLayers(t);
   if (IsDeko3D() && s.resolve_copy_ps && s.present_vs && t.stacked &&
       t.host_format == source.host_format && layers > 0 && copy_w > 0 &&
@@ -1370,7 +1373,8 @@ void CopyStackedResolve(HostTexture &t, HostTexture &source) {
       bool bound = false;
       for (uint32_t z = 0; z < layers; ++z) {
         const uint32_t src_z = std::min(z, t.depth - 1u);
-        const uint32_t src_y = source.scale.Size(src_z * slice_stride);
+        const uint32_t src_y =
+            uint32_t(source.scale.Coord(int32_t(src_z * slice_stride)));
         if (src_y >= source.alloc_height)
           break;
         const uint32_t h = std::min(copy_h, source.alloc_height - src_y);
@@ -1417,7 +1421,8 @@ void CopyStackedResolve(HostTexture &t, HostTexture &source) {
   TransitionTextureLocked(&t, plume::RenderTextureLayout::COPY_DEST);
   for (uint32_t z = 0; z < layers; ++z) {
     const uint32_t src_z = std::min(z, t.depth - 1u);
-    const uint32_t src_y = source.scale.Size(src_z * slice_stride);
+    const uint32_t src_y =
+            uint32_t(source.scale.Coord(int32_t(src_z * slice_stride)));
     if (src_y >= source.alloc_height)
       break;
     const uint32_t h = std::min(copy_h, source.alloc_height - src_y);
