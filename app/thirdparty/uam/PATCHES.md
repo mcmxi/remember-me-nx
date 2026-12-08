@@ -68,6 +68,17 @@ Every change to upstream files is marked `SwitchWakerHD patch N`.
    <uam.exe>` compiles four shaders and adds up the decoded FMUL post-factors and power-of-two
    immediates (`--expect-bug` checks that an unpatched uam fails them).
 
+10. **An inverted zero test of a SET_AND / SET_OR / SET_XOR** (wwe2k14-nx's 67cdf629, 2026-11-06; base port 535;
+   `mesa-imported/codegen/nv50_ir_peephole.cpp`, `ConstantFolding::opnd`, `case OP_SET`): `set cc (set_and a, b, p), 0`
+   was folded into the inner instruction by inverting its compare only, keeping the AND with p: `!(a && p)` became
+   `(!a && p)` (it is `!a || !p`), and `bool >= 0` became `a && p` (it is always true). WWE 2K14's font vertex shader
+   (D4FEAC17) computed `!(0 < c4 && c4 <= 0.5)` as `c4 > 0.5`, so with c4 = 0 it set the pixel shader's colour-fill
+   flag and every line of text drew as solid white blocks (1 of its 677 shaders compiled differently; 0 of the
+   installer's 195 Katamari test shaders). An origin other than a plain SET now folds only for the tests that keep its
+   result (`> 0`, `!= 0`). The DKSH cache tag becomes `uam110-sw8-bnx6`. Test: `tools/tests/uam_set_and_fold_test.py
+   <uam.exe>` compiles an AND and an OR form and reads the final IR (`UAM_IR_DEBUG=1`): the combining SET must keep the
+   source's compare (`--expect-bug` checks that an unpatched uam inverts it).
+
 Check: `uam_dksh_test` (`-DWWHD_UAM_TEST=ON`) compiles a directory of GLSL files in one process and
 compares the DKSH bytes with reference files written by the `uam` tool (target `uam_tool`), one
 process per shader.
