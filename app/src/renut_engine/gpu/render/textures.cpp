@@ -302,6 +302,16 @@ plume::RenderComponentMapping SwizzleMapping(u32 swizzle, bool swap_red_blue,
                                        component(3));
 }
 
+// asura-nx (v1.0.0): on deko3d, a BC1-3 texture whose colour channels are gamma
+// (and alpha not) sampled through an sRGB view in place of the shader's decode.
+// remember-me-nx (2026-12-08): behind the base's key, off: sRGB is not the Xenos
+// piecewise-linear curve (118/255 is 0.182, not 0.211), so every surface with
+// such a texture was darker than on the PC, dark texels most.
+REXCVAR_DEFINE_BOOL(asura_renut_hw_srgb, false, "Banjo/Renut",
+                    "From asura-nx: deko3d samples BC1-BC3 textures with gamma colour signs through an sRGB view and "
+                    "the shader leaves those channels alone (the sRGB curve, not the Xenos one: a darker picture). "
+                    "false: the shader's decode. Read at start")
+    .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
 plume::RenderFormat SrgbFormatFor(plume::RenderFormat f) {
   switch (f) {
   case plume::RenderFormat::BC1_UNORM:
@@ -317,7 +327,8 @@ plume::RenderFormat SrgbFormatFor(plume::RenderFormat f) {
 
 bool WantHardwareSrgb(const TextureFetch &fetch,
                       plume::RenderFormat host_format) {
-  return IsDeko3D() && banjo::renut_gpu::TextureSignsOn() &&
+  static const bool on = REXCVAR_GET(asura_renut_hw_srgb);
+  return on && IsDeko3D() && banjo::renut_gpu::TextureSignsOn() &&
          SrgbFormatFor(host_format) != plume::RenderFormat::UNKNOWN &&
          fetch.Sign(0) == TextureSign::Gamma &&
          fetch.Sign(1) == TextureSign::Gamma &&
