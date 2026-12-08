@@ -1,0 +1,29 @@
+# Remember Me, first runs on the real Switch (gate 6). Copied to /switch/remember-me-nx/ by playbooks\switch-deploy.ps1.
+# Everything not named here is the NRO's default, which is what Ryujinx and the PC ran.
+
+# --- log: the renderer's 10-second lines ("[renut] N s: X game frames (Y fps) ...") are info level ---
+log_level = "info"
+log_file_writer = false          # as tested; written by the logging thread, flushed every second (log_flush_interval)
+log_max_file_size_mb = 100
+
+# --- stock clocks ---
+banjo_gpu_boost = false                  # default true: asks for the 460.8 MHz handheld GPU profile
+banjo_deko3d_compile_wait_boost = false  # default true: CPU boost mode while a draw waits for a shader compile
+
+# --- as asura-nx ships it for the console (asurawrath_nx.toml; default 10, the Ryujinx runs had 100) ---
+banjo_deko3d_background_compile_share = 60
+
+# --- nothing written outside this folder: never write a forwarder NPDM under /atmosphere ---
+banjo_forwarder_program_id = ""
+
+# --- resolution: NOT ON. The key shrinks the 3D image only after the "final composite" shader named in
+# banjo_renut_smaa_after_ps, whose default hashes are Asura's; none is among this game's 21593 shaders (gate 7).
+# banjo_renut_render_height_handheld = 540
+# banjo_renut_render_height_docked = 540
+
+# --- shadows: no setting of the base applies to this game (asura_*_shadows test Asura's shader hashes and target
+# sizes; disable_shadows is another game's hook), so shadows are as the game draws them ---
+
+# Only if the console's own shader file (deko3d_shaders.bin) is to be left out: switch-deploy.ps1 -Fallback1470 writes
+# the next line into the copy it sends.
+# banjo_deko3d_uam_prmt = false
