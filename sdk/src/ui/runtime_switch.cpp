@@ -24,6 +24,10 @@
 
 #include <switch.h>
 
+// remember-me-nx: the first bytes of every thread's TLS, always zero (the linker script puts this section first,
+// tools/switch/cmake/switch-devkitA64.cmake): Ryujinx reads a thread-name pointer there.
+__attribute__((section(".tdata.rex_tls_pad"), used)) thread_local char rex_tls_pad[0x200] = {};
+
 extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump* ctx, u64 stack,
                                   u64 pc);
 

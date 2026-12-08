@@ -72,10 +72,19 @@ set(_SWITCH_SPECS_SOURCE "${DEVKITPRO}/libnx/switch.specs")
 if(NOT EXISTS "${_SWITCH_SPECS_SOURCE}")
     message(FATAL_ERROR "libnx linker specs not found: ${_SWITCH_SPECS_SOURCE}")
 endif()
+# remember-me-nx: a build-local switch.ld with a zeroed block first in every thread's TLS (rex_tls_pad,
+# sdk/src/ui/runtime_switch.cpp). Ryujinx takes the TLS word at 0x1F8 (libnx: tls_tp) for an nn::os ThreadType and
+# follows its name pointer; renderer data there made it fault in its own fault handler until its stack overflowed.
+file(READ "${DEVKITPRO}/libnx/switch.ld" _SWITCH_LD_CONTENT)
+string(REPLACE "*(.tdata .tdata.*" "KEEP(*(.tdata.rex_tls_pad))\n\t\t*(.tdata .tdata.*" _SWITCH_LD_CONTENT "${_SWITCH_LD_CONTENT}")
+if(NOT _SWITCH_LD_CONTENT MATCHES "rex_tls_pad")
+    message(FATAL_ERROR "rex_tls_pad: no .tdata line to patch in ${DEVKITPRO}/libnx/switch.ld")
+endif()
+file(WRITE "${CMAKE_BINARY_DIR}/switch.ld" "${_SWITCH_LD_CONTENT}")
 file(READ "${_SWITCH_SPECS_SOURCE}" _SWITCH_SPECS_CONTENT)
 string(REPLACE
     "%:getenv(DEVKITPRO /libnx/switch.ld)"
-    "${DEVKITPRO}/libnx/switch.ld"
+    "${CMAKE_BINARY_DIR}/switch.ld"
     _SWITCH_SPECS_CONTENT
     "${_SWITCH_SPECS_CONTENT}")
 set(_SWITCH_SPECS_CONFIGURED "${CMAKE_BINARY_DIR}/switch.specs")
