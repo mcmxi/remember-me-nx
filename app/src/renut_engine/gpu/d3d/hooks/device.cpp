@@ -1368,8 +1368,10 @@ void SetFence(u32 device_va) {
 } // namespace renut::gpu::native
 
 // Remember Me's D3DDevice_Swap takes (device, front buffer): LTCG dropped pParameters, r5 is whatever the caller left.
+void RmTestPlayTick(uint8_t *base);  // src/cpu/rm_test_play.cpp: god mode for test runs, off by default
 namespace {
 void RememberMe_D3DDevice_Swap_hook(u32 device_va, u32 front_buffer) {
+  RmTestPlayTick(GuestPtr<uint8_t>(0x83A83374u) - 0x83A83374u);
   D3DDevice_Swap_hook(device_va, front_buffer, 0);
 }
 } // namespace
