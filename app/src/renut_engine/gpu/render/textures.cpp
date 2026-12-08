@@ -9,6 +9,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
@@ -134,6 +135,12 @@ REXCVAR_DEFINE_BOOL(banjo_renut_dynamic_texture_rows, true, "Banjo/Renut",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // Port 171 (from fnxf_xiii, its notes of 2026-10-28 and 11-05): see
 // UntileHelpers.
+REXCVAR_DEFINE_INT32(rm_diag_upload_dump, 0, "RememberMe/Diagnostics",
+                     "Diagnostic: the first N texture levels of 64x32 blocks or "
+                     "more are written to upload_*.bin (in /switch/remember-me-nx "
+                     "on the Switch): the guest's bytes, then the staging bytes "
+                     "the GPU copies. Game data: never commit them. 0: off")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_renut_untile_helpers, true, "Banjo/Renut",
                     "A large texture level (256 KB of guest blocks or more) "
                     "untiled by the render thread and two helper "
@@ -631,10 +638,11 @@ bool LevelIsLarge(const TextureFormatInfo &info, uint32_t blocks_w,
          uint64_t(blocks_w) * blocks_h * info.guest_block_bytes >= (256u << 10);
 }
 
-void ReadLevelParallel(const TextureFormatInfo &info, const TextureFetch &fetch,
-                       const LevelSource &src, uint32_t blocks_w,
-                       uint32_t blocks_h, uint32_t depth, uint8_t *dst,
-                       uint32_t dst_row_pitch, uint32_t dst_slice_pitch) {
+void ReadLevelParallelNow(const TextureFormatInfo &info,
+                          const TextureFetch &fetch, const LevelSource &src,
+                          uint32_t blocks_w, uint32_t blocks_h, uint32_t depth,
+                          uint8_t *dst, uint32_t dst_row_pitch,
+                          uint32_t dst_slice_pitch) {
   static const bool on = REXCVAR_GET(banjo_renut_untile_helpers);
   if (!on || !LevelIsLarge(info, blocks_w, blocks_h, depth)) {
     ReadLevel(info, fetch, src, blocks_w, blocks_h, depth, dst, dst_row_pitch,
@@ -657,6 +665,42 @@ void ReadLevelParallel(const TextureFormatInfo &info, const TextureFetch &fetch,
     }
   };
   g_untile_helpers.Run(part);
+}
+
+// remember-me-nx (2026-12-08): the read, and rm_diag_upload_dump's files.
+void ReadLevelParallel(const TextureFormatInfo &info, const TextureFetch &fetch,
+                       const LevelSource &src, uint32_t blocks_w,
+                       uint32_t blocks_h, uint32_t depth, uint8_t *dst,
+                       uint32_t dst_row_pitch, uint32_t dst_slice_pitch) {
+  ReadLevelParallelNow(info, fetch, src, blocks_w, blocks_h, depth, dst,
+                       dst_row_pitch, dst_slice_pitch);
+  static const int dump = REXCVAR_GET(rm_diag_upload_dump);
+  static std::atomic<int> dumped{0};
+  if (dump <= 0 || depth != 1 || blocks_w < 64 || blocks_h < 32 ||
+      dumped.load(std::memory_order_relaxed) >= dump)
+    return;
+  const int n = dumped.fetch_add(1);
+  if (n >= dump)
+    return;
+#if defined(__SWITCH__)
+  const char *dir = "/switch/remember-me-nx/";
+#else
+  const char *dir = "";
+#endif
+  char name[200];
+  std::snprintf(name, sizeof(name),
+                "%supload_%03d_w%u_h%u_g%u_b%u_e%u_t%d_p%u_q%u_x%u_y%u_f%d.bin",
+                dir, n, blocks_w, blocks_h, u32(info.guest_block_bytes),
+                u32(info.host_block_bytes), fetch.Endian(),
+                fetch.Tiled() ? 1 : 0, src.pitch_blocks, dst_row_pitch,
+                src.x_blocks, src.y_blocks, int(info.host));
+  if (std::FILE *f = std::fopen(name, "wb")) {
+    const size_t rows = (size_t(src.y_blocks) + blocks_h + 31) & ~size_t(31);
+    const size_t pitch = (size_t(src.pitch_blocks) + 31) & ~size_t(31);
+    std::fwrite(src.base, 1, pitch * rows * info.guest_block_bytes, f);
+    std::fwrite(dst, 1, size_t(dst_row_pitch) * blocks_h, f);
+    std::fclose(f);
+  }
 }
 // Staging data read from guest memory at submission rather than at the draw,
 // the way the GPU reads a texture when it executes (see BindTextureLocked).
