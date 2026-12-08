@@ -56,6 +56,10 @@ namespace plume {
         static std::atomic<bool> reported{false};
         if (!channel || reported.exchange(true))
             return;
+        // remember-me-nx (2026-12-08): first what is known without the driver. Ryujinx has neither ioctl below and ends
+        // there (run g5_ep1long), with nothing logged.
+        logf("GPU FAULT (%s, kickoff result 0x%X), %u gpfifo entries not yet given; asking the driver", where, rc,
+             channel->num_entries);
         NvNotification n{};
         NvError e{};
         const Result rn = channel->base.has_init ? nvGpuChannelGetErrorNotification(channel, &n) : Result(-1);
