@@ -231,6 +231,7 @@ set(RENUT_SOURCES
     src/cpu/blur_microbench.cpp
     # Asura's Wrath stubs and keys (replaces Katamari/Banjo-specific hot guest copies)
     src/asura_keys.cpp
+    src/cpu/rm_diag_copy.cpp
     src/profiler/banjo_pc_profiler.cpp
     # PNG captures of the presented game image (nfsmw_captura_cada_s), from nfsmw-nx: for testing.
     src/native/nfsmw_nativo_captura.cpp

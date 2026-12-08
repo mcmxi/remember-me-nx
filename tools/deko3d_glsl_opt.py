@@ -2921,6 +2921,34 @@ def pass_vskill(text):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# pass: expflat - remember-me-nx (2026-12-08): the export window search without loops. Renut's memexport is a `for (;;)`
+# over the four windows with the store loop inside it, inside a `do {} while (false)`. Unreal's texture defragmentation
+# (VS 0FF548D34E454B3D, 8 exports of 8 bytes a vertex) moves textures with it: in Ryujinx 5 of every 8 stores did not
+# happen, or 2 with constants 940-944 off, though uam's code holds all 8, and moved textures kept old data in those slots.
+# Here the windows are tested from the last to the first (so the first that holds the element wins, as in the loop), then
+# words 0-3 are stored if the format has them: the same stores. After expwin / expparts, whose forms it reads.
+EXPFLAT_RE = re.compile(r'''(?P<i>[ \t]*)bool (?P<ok>_\d+);\n\s*uint (?P<k>_\d+) = 0u;\n\s*for \(;;\)\n\s*\{\n\s*if \((?P=k) < 4u\)\n\s*\{\n\s*bool (?P<o>_\d+);\n\s*if \((?P<a>_\d+) >= (?P<w>\w+)\((?P=k)\)\.x\)\n\s*\{\n\s*(?P=o) = \((?P=a) \+ (?P<b>_\d+)\) > \((?P=w)\((?P=k)\)\.x \+ (?P=w)\((?P=k)\)\.y\);\n\s*\}\n\s*else\n\s*\{\n\s*(?P=o) = true;\n\s*\}\n\s*if \((?P=o)\)\n\s*\{\n\s*(?P=k)\+\+;\n\s*continue;\n\s*\}\n\s*uint (?P<p>_\d+) = (?P=w)\((?P=k)\)\.z \+ \((?P=a) - (?P=w)\((?P=k)\)\.x\);\n\s*for \(uint (?P<j>_\d+) = 0u; (?P=j) < (?P<n>_\d+); (?P=j)\+\+\)\n(?P<body>\s*\{\n.*?\n)(?P<e>\s*)\}\n\s*(?P=ok) = true;\n\s*break;\n\s*\}\n\s*else\n\s*\{\n\s*(?P=ok) = false;\n\s*break;\n\s*\}\n\s*\}\n\s*if \((?P=ok)\)\n\s*\{\n\s*break;\n\s*\}\n''',re.S)
+
+
+def pass_expflat(text):
+    if 'g_DkMemExport' not in text:
+        return text
+
+    def flat(m):
+        g = m.groupdict()
+        i, p, a, b, w, ok = g['i'], g['p'], g['a'], g['b'], g['w'], g['ok']
+        out = f'{i}uint {p} = 0u;\n{i}bool {ok} = false;\n'
+        for k in (3, 2, 1, 0):
+            out += (f'{i}if ({a} >= {w}({k}u).x && ({a} + {b}) <= ({w}({k}u).x + {w}({k}u).y)) '
+                    f'{{ {p} = {w}({k}u).z + ({a} - {w}({k}u).x); {ok} = true; }}\n')
+        for j in range(4):
+            body = re.sub(r'\b' + g['j'] + r'\b', f'{j}u', g['body'].lstrip('\n'))
+            out += f'{i}if ({ok} && {j}u < {g["n"]})\n{body}{i}}}\n'
+        return out
+    return EXPFLAT_RE.sub(flat, text)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # pass: vsepi — the vertex shaders' epilogue tests as constants of the draw (sasrt-nx, 2026-11-08, the third GPU round:
 # sasrt_gpu_vs_screen_space_spec, sasrt_gpu_vs_depth_remap_spec, constant 932)
 
@@ -3286,6 +3314,7 @@ PASSES = [
     ('vskill', pass_vskill),  # vivapinata-nx (2026-11-03): last
     ('expwin', pass_expwin),  # sasrt-nx (2026-11-08): the fourth GPU round, constant 944
     ('expparts', pass_expparts),  # sasrt-nx (2026-11-09): an EXPERIMENT, constant 945 (0: as before)
+    ('expflat', pass_expflat),  # remember-me-nx (2026-12-08): the window search without loops
     ('logrsqabs', pass_logrsqabs),  # asura-nx: avoid NaN on negative log2/inversesqrt inputs
     ('fixed16bias', pass_fixed16bias),  # asura-nx: fmt 5 ColorExpBias [-32, 32] clamp when 927 == 2
     ('clamp7e3', pass_clamp7e3),  # dishonored-nx (2026-10-31; port 106): constant 990, the last pixel pass
@@ -3299,7 +3328,7 @@ DEFAULT = ','.join(name for name, _ in PASSES if name not in ('scale1', 'fragsca
 # vivapinata-nx (2026-11-12): samplerk, plainfetch, fetchconv, onex and onexsize act on both stages (vertex shaders'
 # fetches through constant 975, render/draw.cpp SasrtPlainFetchMask's vs_entry).
 STAGE_OF = {'earlykill': 'frag', 'noearly': 'frag', 'facesign': 'frag', 'clipspec': 'vert', 'nofxaa': 'frag',
-            'vsepi': 'vert', 'expwin': 'vert', 'expparts': 'vert', 'stack3d': 'frag', 'fetchendian': 'vert', 'expfmt': 'vert', 'skinonce': 'vert', 'bonesel': 'vert', 'aw4': 'vert', 'lightbranch': 'frag', 'nullps': 'frag', 'gpr32': 'frag', 'earlyz': 'frag', 'txq': 'frag', 'alpha': 'frag', 'alphamask': 'frag', 'earlyhoist': 'frag', 'tess': 'vert', 'vsout': 'vert', 'vszero': 'vert', 'pszero': 'frag', 'fixed16bias': 'frag'}
+            'vsepi': 'vert', 'expwin': 'vert', 'expparts': 'vert', 'expflat': 'vert', 'stack3d': 'frag', 'fetchendian': 'vert', 'expfmt': 'vert', 'skinonce': 'vert', 'bonesel': 'vert', 'aw4': 'vert', 'lightbranch': 'frag', 'nullps': 'frag', 'gpr32': 'frag', 'earlyz': 'frag', 'txq': 'frag', 'alpha': 'frag', 'alphamask': 'frag', 'earlyhoist': 'frag', 'tess': 'vert', 'vsout': 'vert', 'vszero': 'vert', 'pszero': 'frag', 'fixed16bias': 'frag'}
 STAGE_OF['invariant'] = 'vert'  # dishonored-nx (port 100)
 STAGE_OF['clamp7e3'] = 'frag'  # dishonored-nx (port 106)
 

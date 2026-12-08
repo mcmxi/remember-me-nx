@@ -33,6 +33,8 @@
 #include <condition_variable> // port 171
 #include <functional>
 
+void RmDiagCopiesInto(const char *name, uint32_t physical, uint32_t bytes); // src/cpu/rm_diag_copy.cpp
+
 namespace renut::gpu {
 
 namespace {
@@ -676,7 +678,29 @@ void ReadLevelParallel(const TextureFormatInfo &info, const TextureFetch &fetch,
                        dst_row_pitch, dst_slice_pitch);
   static const int dump = REXCVAR_GET(rm_diag_upload_dump);
   static std::atomic<int> dumped{0};
+  // The same guest bytes read again 10 s later (late_*.bin): right by then, the
+  // upload came too early; still wrong, a bad write.
+  struct Again {
+    std::string name;
+    const uint8_t *base;
+    size_t bytes;
+    std::chrono::steady_clock::time_point due;
+  };
+  static std::mutex again_mutex;
+  static std::vector<Again> again;
+  if (dump > 0) {
+    std::lock_guard lock(again_mutex);
+    const auto now = std::chrono::steady_clock::now();
+    while (!again.empty() && again.front().due <= now) {
+      if (std::FILE *f = std::fopen(again.front().name.c_str(), "wb")) {
+        std::fwrite(again.front().base, 1, again.front().bytes, f);
+        std::fclose(f);
+      }
+      again.erase(again.begin());
+    }
+  }
   if (dump <= 0 || depth != 1 || blocks_w < 64 || blocks_h < 32 ||
+      !fetch.Tiled() || // the boot videos' planes are linear
       dumped.load(std::memory_order_relaxed) >= dump)
     return;
   const int n = dumped.fetch_add(1);
@@ -689,17 +713,24 @@ void ReadLevelParallel(const TextureFormatInfo &info, const TextureFetch &fetch,
 #endif
   char name[200];
   std::snprintf(name, sizeof(name),
-                "%supload_%03d_w%u_h%u_g%u_b%u_e%u_t%d_p%u_q%u_x%u_y%u_f%d.bin",
+                "%supload_%03d_w%u_h%u_g%u_b%u_e%u_t%d_p%u_q%u_x%u_y%u_f%d_a%08X.bin",
                 dir, n, blocks_w, blocks_h, u32(info.guest_block_bytes),
                 u32(info.host_block_bytes), fetch.Endian(),
                 fetch.Tiled() ? 1 : 0, src.pitch_blocks, dst_row_pitch,
-                src.x_blocks, src.y_blocks, int(info.host));
+                src.x_blocks, src.y_blocks, int(info.host),
+                uint32_t(src.base - GuestPhysicalPtr<const uint8_t>(0)));
   if (std::FILE *f = std::fopen(name, "wb")) {
     const size_t rows = (size_t(src.y_blocks) + blocks_h + 31) & ~size_t(31);
     const size_t pitch = (size_t(src.pitch_blocks) + 31) & ~size_t(31);
     std::fwrite(src.base, 1, pitch * rows * info.guest_block_bytes, f);
     std::fwrite(dst, 1, size_t(dst_row_pitch) * blocks_h, f);
     std::fclose(f);
+    ::RmDiagCopiesInto(name, uint32_t(src.base - GuestPhysicalPtr<const uint8_t>(0)),
+                     uint32_t(pitch * rows * info.guest_block_bytes));
+    std::lock_guard lock(again_mutex);
+    again.push_back({std::string(dir) + "late_" + (name + std::strlen(dir)),
+                     src.base, pitch * rows * info.guest_block_bytes,
+                     std::chrono::steady_clock::now() + std::chrono::seconds(10)});
   }
 }
 // Staging data read from guest memory at submission rather than at the draw,
