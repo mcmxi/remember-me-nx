@@ -55,6 +55,15 @@ bool SasrtSmaaReplacesFxaa() {
 }
 
 REXCVAR_DEFINE_BOOL(
+    rm_gpu_fetch_spec_wait, false, "RememberMe/GPU",
+    "deko3d renderer: a draw whose key has its vertex fetches' types "
+    "(banjo_gpu_fetch_spec) waits for its own pipeline instead of drawing with "
+    "the generic one, whose vertex shader decodes every format. For Ryujinx on "
+    "an NVIDIA PC, whose driver does not finish those giant shaders. On the "
+    "console a variant missing from the DKSH cache would stop the draw for its "
+    "compile: leave it off there. Same pixels")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(
     banjo_deko3d_variant_log, false, "Banjo/Renut",
     "Write deko3d_variants.txt next to the executable: each graphics "
     "pipeline's vertex and pixel shader "
@@ -493,7 +502,8 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key,
   // stage takes the ids it declares (vertex and pixel shader bools have
   // distinct ones).
   plume::RenderSpecConstant
-      spec[340]; // 256 bools, 900-914, 920-930 and sasrt-nx's 932-945, 950-973
+      spec[360]; // 256 bools, 900-914, 920-930, sasrt-nx's 932-945, 950-973,
+                 // and fetch types 980-984, 1389-1395
   uint32_t spec_count = 0;
   for (uint32_t w = 0; w < 8; ++w) {
     for (uint32_t m = key.bool_mask[w]; m; m &= m - 1) {
@@ -592,6 +602,13 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key,
     if (key.fetch_types[k])
       spec[spec_count++] =
           plume::RenderSpecConstant(920 + k, key.fetch_types[k]);
+  }
+  // renut-ultimate ports 419 and 461: fetches 4-8 (980-984) and 9-15
+  // (1389-1395)
+  for (uint32_t k = 0; k < 12; ++k) {
+    if (key.fetch_types_hi[k])
+      spec[spec_count++] = plume::RenderSpecConstant(
+          k < 5 ? 980 + k : 1384 + k, key.fetch_types_hi[k]);
   }
   // sasrt-nx (2026-11-08, the third GPU round; render/draw.cpp
   // SasrtSpecWordsOf): the vertex shader's epilogue (932) and memory fetches'
@@ -817,13 +834,16 @@ constexpr char kListMagic[4] = {'R', 'N', 'P', 'L'};
 // version 5 list is kept the same way). sasrt-nx (2026-11-09): 7,
 // sasrt_words[12]-[19] (the fifth round; a version 6 list is kept the same
 // way).
-constexpr u32 kListVersion = 8;
+// remember-me-nx (2026-12-08, the base's ports 419 and 461): 9, fetch_types_hi
+// (a version 8 list, whose key is version 7's, is kept the same way).
+constexpr u32 kListVersion = 9;
 constexpr u32 kListV3KeySize = 184; // the key up to output_trim
 constexpr u32 kListV4KeySize = 192; // the key up to reserved
 constexpr u32 kListV5KeySize = 216; // the key up to fetch_pad
 constexpr u32 kListV6KeySize = 264; // twelve sasrt_words
-static_assert(sizeof(PipelineKey) == kListV5KeySize + 80,
-              "the version 7 key: version 5's and twenty words");
+constexpr u32 kListV8KeySize = 296; // twenty sasrt_words (versions 7 and 8)
+static_assert(sizeof(PipelineKey) == kListV8KeySize + 48,
+              "the version 9 key: version 8's and twelve words");
 
 struct ListHeader {
   char magic[4];
@@ -923,6 +943,10 @@ bool FetchSpecialised(const PipelineKey &key) {
     if (w)
       return true;
   }
+  for (const uint32_t w : key.fetch_types_hi) { // ports 419 and 461
+    if (w)
+      return true;
+  }
   return false;
 }
 
@@ -992,6 +1016,8 @@ bool DecodeRecord(const char *data, size_t size, Job &job) {
     job.key.fetch_pad = 0;
   if (!banjo::renut_gpu::FetchSpecOn()) {
     std::memset(job.key.fetch_types, 0, sizeof(job.key.fetch_types));
+    std::memset(job.key.fetch_types_hi, 0,
+                sizeof(job.key.fetch_types_hi)); // ports 419 and 461
     job.key.tess_kind = 0;
   }
   { // sasrt-nx (2026-11-08, the third round): a listed key's words of items now
@@ -1217,9 +1243,12 @@ std::vector<std::unique_ptr<Job>> LoadList() {
           ? kListV5KeySize
       : header.version == 6 && header.key_size == kListV6KeySize
           ? kListV6KeySize
+      : (header.version == 7 || header.version == 8) &&
+              header.key_size == kListV8KeySize
+          ? kListV8KeySize
           : 0;
   const bool v3 =
-      old_key_size != 0; // an older list to convert (version 3, 4, 5 or 6)
+      old_key_size != 0; // an older list to convert (versions 3 to 8)
   if (!valid && !v3) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
@@ -1519,6 +1548,10 @@ bool Specialised(const PipelineKey &key) {
     if (w)
       return true;
   }
+  for (const uint32_t w : key.fetch_types_hi) { // ports 419 and 461
+    if (w)
+      return true;
+  }
   for (const uint32_t w : key.bool_mask) {
     if (w)
       return true;
@@ -1766,10 +1799,27 @@ static plume::RenderPipeline *GetPipelineSlow(const PipelineKey &key,
       return pend->second.generic;
     }
     std::unique_ptr<plume::RenderPipeline> ready;
-    const SpecState state =
+    SpecState state =
         g_spec_failed.contains(hash)
             ? SpecState::Failed
             : SpecialisedPipeline(key, hash, *inputs.layout, ready);
+    // remember-me-nx (2026-12-08): not the generic vertex shader for this draw:
+    // the worker's build waited for, or a job no worker has started built here
+    // with its own variants (as the worker would: Deko3DSetUrgentVariants).
+    static const bool fetch_wait = REXCVAR_GET(rm_gpu_fetch_spec_wait);
+    if (fetch_wait && state == SpecState::Pending && FetchSpecialised(key)) {
+      bool claimed = false;
+      if (!TakePrebuilt(key, hash, ready, claimed) && claimed) {
+#if defined(PLUME_DEKO3D)
+        plume::Deko3DSetUrgentVariants(true);
+#endif
+        ready = Build(key, inputs);
+#if defined(PLUME_DEKO3D)
+        plume::Deko3DSetUrgentVariants(false);
+#endif
+      }
+      state = ready ? SpecState::Ready : SpecState::Failed;
+    }
     if (state != SpecState::Pending)
       g_spec_pending.erase(hash);
     if (state == SpecState::Ready && ready) {
@@ -1790,6 +1840,8 @@ static plume::RenderPipeline *GetPipelineSlow(const PipelineKey &key,
         0; // banjo-nx (banjo_deko3d_alpha_spec): the function read at run time
     std::memset(generic.fetch_types, 0,
                 sizeof(generic.fetch_types)); // banjo-nx (banjo_gpu_fetch_spec)
+    std::memset(generic.fetch_types_hi, 0,
+                sizeof(generic.fetch_types_hi)); // ports 419 and 461
     generic.tess_kind = 0;
     generic.fetch_pad = 0; // port 44 (sasrt_gpu_plain_fetches)
     std::memset(

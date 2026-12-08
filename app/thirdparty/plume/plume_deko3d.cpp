@@ -3322,7 +3322,9 @@ static bool genericDrops(uint32_t id) {
   // it).
   return (id >= 1000 && id <= 1255) || id == 900 || id == 901 || id == 903 ||
          id == 904 || id == 905 || id == 906 || id == 909 ||
-         (id >= 920 && id <= 923) || id == 929;
+         (id >= 920 && id <= 923) || id == 929 ||
+         // renut-ultimate ports 419 and 461: the fetch types of fetches 4-15
+         (id >= 980 && id <= 984) || (id >= 1389 && id <= 1395);
 }
 
 void Deko3DSetBackgroundThread(bool background) {

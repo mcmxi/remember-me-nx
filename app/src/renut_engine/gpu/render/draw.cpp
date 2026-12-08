@@ -9354,8 +9354,9 @@ const u32 *BoolSpecMask(const ShaderRecord *r) {
 // compare these too (a declaration's layout hash names its host formats, not
 // its D3D types).
 struct FetchSpec {
-  u32 types[4];
+  u32 types[4]; // PipelineKey::fetch_types (fetches 0-3)
   u32 kind;
+  u32 types_hi[12]; // ports 419 and 461: PipelineKey::fetch_types_hi (4-15)
 };
 // vivapinata-nx (2026-11-12, the shader round; A/B 150): with
 // vivapinata_shader_round the types for every draw whose vertex shader has
@@ -9378,14 +9379,16 @@ FetchSpec FetchSpecWords(const SharedConstants &sc, const ShaderRecord &vs,
                         // Vulkan's not
     return s;
   if (DrawSummaryOf(vs).bound_fetches) {
-    for (u32 k = 0; k < 4; ++k)
-      s.types[k] = sc.bound_fetch[k][3] + 1;
+    static_assert(sizeof(sc.bound_fetch) / sizeof(sc.bound_fetch[0]) == 16);
+    for (u32 k = 0; k < 16; ++k) // ports 419 and 461: every bound fetch
+      (k < 4 ? s.types[k] : s.types_hi[k - 4]) = sc.bound_fetch[k][3] + 1;
   }
   return s;
 }
 bool FetchSpecDiffers(const PipelineKey &key, const FetchSpec &s) {
   return key.tess_kind != s.kind ||
-         std::memcmp(key.fetch_types, s.types, sizeof(s.types)) != 0;
+         std::memcmp(key.fetch_types, s.types, sizeof(s.types)) != 0 ||
+         std::memcmp(key.fetch_types_hi, s.types_hi, sizeof(s.types_hi)) != 0;
 }
 
 // sasrt-nx (2026-11-08, sasrt_gpu_clip_spec; the second GPU round):
@@ -9696,6 +9699,9 @@ PipelineKey MakeKey(const GuestDevice &device, const ShaderRecord *vs,
   std::memset(&key, 0, sizeof(key));
   std::memcpy(key.fetch_types, fetch_spec.types,
               sizeof(key.fetch_types)); // banjo-nx (banjo_gpu_fetch_spec)
+  static_assert(sizeof(key.fetch_types_hi) == sizeof(fetch_spec.types_hi));
+  std::memcpy(key.fetch_types_hi, fetch_spec.types_hi,
+              sizeof(key.fetch_types_hi)); // ports 419 and 461
   key.tess_kind = fetch_spec.kind;
   // banjo-nx (banjo_gpu_bool_spec): the draw's values of the bools its shaders
   // specialise (the same words the shaders read at run time,

@@ -110,7 +110,12 @@ struct PipelineKey {
   //   [8] the vertex shader's 940: bit r set: float constant r (r < 31) is an export address register whose z word (as
   //       the shader's constant buffer has it) is [9], [10] or [11] (941-943) by its order among the set bits
   uint32_t sasrt_words[20];  // sasrt-nx: [12]-[19] the fifth round (2026-11-09, constants 950-973)
+  // The type words + 1 of bound fetches 4-15 (fetch_types has 0-3), renut-ultimate ports 419 and 461: [0]-[4], fetches
+  // 4-8: constants 980-984; [5]-[11], fetches 9-15: 1389-1395 (tools/deko3d_glsl_opt.py pass fetchspec). 0: read at run
+  // time. remember-me-nx (2026-12-08): this game's vertex shaders have up to 11; list version 9.
+  uint32_t fetch_types_hi[12];
 };
+static_assert(sizeof(PipelineKey) % 8 == 0, "the key is compared and hashed in 8-byte words");
 
 // banjo-nx (banjo_gpu_blend_skip): for the key's other fields, 1 when its one target keeps its value for a source alpha
 // of 0 or less, 2 when it does for a whole source of 0 or less, 0 otherwise (shader_common.h, banjoBlendSkip).

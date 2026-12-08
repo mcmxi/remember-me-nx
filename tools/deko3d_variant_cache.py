@@ -139,11 +139,14 @@ def read_cache(path):
 # the console compiled the ones it drew; checked against the console's list 1109b: 208 holds the plain-fetch masks).
 # Version 7: sasrt_words[20] (constants 950-957 from [12]-[15], 958-973 from [16]-[19]).
 # remember-me-nx (2026-12-08): asura-nx's version 8 is version 7's key (296 bytes), not the base's version 8.
-LIST_KEY_SIZES = {3: 184, 4: 192, 5: 216, 6: 264, 7: 296, 8: 296}
+LIST_KEY_SIZES = {3: 184, 4: 192, 5: 216, 6: 264, 7: 296, 8: 296, 9: 344}
 OFF_SASRT_WORDS = 212
 LIST_KEY_SIZE = 184
 OFF_BOOL_MASK, OFF_BOOL_VALUES, OFF_BLEND_SKIP, OFF_OUTPUT_TRIM, OFF_ALPHA_FUNC = 108, 140, 172, 176, 180
 OFF_FETCH_TYPES, OFF_TESS_KIND, OFF_FETCH_PAD = 188, 204, 208
+# remember-me-nx (2026-12-08; the base's ports 419 and 461): version 9 adds fetch_types_hi[12] after version 8's key, the
+# types of fetches 4-8 (constants 980-984) and 9-15 (1389-1395).
+OFF_FETCH_TYPES_HI = 296
 OFF_PER_INSTANCE, OFF_RECT_LIST, OFF_POINT_SPRITE = 96, 100, 104
 OFF_DEPTH_CONTROL = 76  # banjo-nx (2026-10-19): RB_DEPTHCONTROL (constant 909, banjo_deko3d_early_z)
 OFF_STENCIL_REF_MASK = 80  # 2026-10-20: ref, read mask, write mask (bits 16-23)
@@ -306,7 +309,8 @@ def generic_of(tail, ps, reserved, no_clip, sw7):
 
 def generic_drops(cid):
     """plume_deko3d's genericDrops: the constants left out of a stage's generic variant. Keep the two lists the same."""
-    return 1000 <= cid <= 1255 or cid in (900, 901, 903, 904, 905, 906, 909, 929) or 920 <= cid <= 923
+    return 1000 <= cid <= 1255 or cid in (900, 901, 903, 904, 905, 906, 909, 929) or 920 <= cid <= 923 or \
+        980 <= cid <= 984 or 1389 <= cid <= 1395
 
 
 def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
@@ -343,6 +347,7 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
         depth_control, stencil_ref_mask = struct.unpack_from('<II', data, at + OFF_DEPTH_CONTROL)
         fetch_types = struct.unpack_from('<4I', data, at + OFF_FETCH_TYPES) if version >= 5 else (0, 0, 0, 0)
         tess_kind = struct.unpack_from('<I', data, at + OFF_TESS_KIND)[0] if version >= 5 else 0
+        fetch_types_hi = struct.unpack_from('<12I', data, at + OFF_FETCH_TYPES_HI) if version >= 9 else (0,) * 12
         at += size
         tail = {FLAG_TESS: per_instance, FLAG_GS: rect_list | point_sprite,
                 FLAG_DEPTH_WRITES: depth_writes(depth_control, stencil_ref_mask)}
@@ -358,6 +363,9 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
         for k in range(4):
             if fetch_types[k]:
                 spec[920 + k] = fetch_types[k]
+        for k in range(12):
+            if fetch_types_hi[k]:
+                spec[980 + k if k < 5 else 1384 + k] = fetch_types_hi[k]
         # sasrt-nx (2026-11-08, the third GPU round; render/draw.cpp SasrtSpecWordsOf): the vertex epilogue (932), the
         # memory fetches' byte order (937-939), the pixel shader's 3D fetches (934-936)
         if sw[0] and vs:
@@ -421,7 +429,7 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
             out.append((hashes, {k: v for k, v in spec.items() if not 950 <= k <= 973}))
             out.append((hashes, {k: v for k, v in spec.items() if not 958 <= k <= 973}))
             out.append((hashes, {k: v for k, v in spec.items() if not 950 <= k <= 957}))
-        if any(mask) or alpha_func or tess_kind or any(fetch_types) or plain or no_clip or any(sw):
+        if any(mask) or alpha_func or tess_kind or any(fetch_types) or any(fetch_types_hi) or plain or no_clip or any(sw):
             out.append((hashes, tail))  # the generic pipeline a specialised key draws with until it is built
             generic = generic_of(tail, ps, reserved, no_clip, sw[7])
             if generic != tail:
