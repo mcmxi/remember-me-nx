@@ -205,7 +205,8 @@ if(PLUME_PLATFORM_SWITCH)
         # blur-nx (2026-11-18, the map-load crashes): libnx's gpfifo kickoff ioctl wrapped, so nvservices' refusals
         # of a GPU submission are logged and the submission sent again in parts (plume_deko3d.cpp,
         # __wrap_nvioctlChannel_KickoffPb).
-        target_link_options(plume INTERFACE "LINKER:--wrap=nvioctlChannel_KickoffPb")
+        target_link_options(plume INTERFACE "LINKER:--wrap=nvioctlChannel_KickoffPb,--wrap=nvioctlChannel_SubmitGpfifo"
+            "LINKER:--wrap=nvioctlChannel_GetErrorInfo,--wrap=nvioctlChannel_GetErrorNotification")
         # uam's Mesa (19) and the static NVK's (a newer Mesa) define functions of the same names with other signatures
         # (ralloc, the linear allocator, hash tables): the linker gave uam's preprocessor NVK's linear_alloc_child, which
         # returned null (banjo-nx's first emulator runs, 2026-10-17). uam is linked into one object whose strong symbols

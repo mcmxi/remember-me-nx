@@ -43,6 +43,12 @@ void deko3dLog(const char *fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(line, sizeof(line), fmt, ap);
   va_end(ap);
+  // remember-me-nx (2026-12-08): the lines about a failing GPU queue also go to the
+  // kernel's debug output (Ryujinx's own log): the log files' last lines are lost
+  // when the emulator ends at once.
+  if (strstr(line, "GPU FAULT") || strstr(line, "REFUSED") ||
+      strstr(line, "refused submission") || strstr(line, "not signalled"))
+    svcOutputDebugString(line, strlen(line));
   if (g_logCallback)
     g_logCallback(line);
   else
@@ -4449,4 +4455,90 @@ extern "C" __attribute__((used)) Result __wrap_nvioctlChannel_KickoffPb(
          unsigned(s));
   }
   return s;
+}
+
+// remember-me-nx (2026-12-08): the same for system versions before 4.0.0, where
+// libnx's nvGpuChannelKickoff uses nvioctlChannel_SubmitGpfifo. Ryujinx without
+// a firmware is one (it reports 3.0.0). That function copies the entries to its
+// stack and returns Libnx OutOfMemory (0x559) for more than 512 without asking
+// the driver: Episode 1's first level submits 519 (run g5_fault1). More than 512
+// go in as parts here, in their order, the syncpoint increments with the first
+// part, as kickoffHalves does.
+extern "C" Result __real_nvioctlChannel_SubmitGpfifo(
+    u32 fd, nvioctl_gpfifo_entry *entries, u32 num_entries, u32 flags,
+    nvioctl_fence *fence_inout);
+extern "C" __attribute__((used)) Result __wrap_nvioctlChannel_SubmitGpfifo(
+    u32 fd, nvioctl_gpfifo_entry *entries, u32 num_entries, u32 flags,
+    nvioctl_fence *fence_inout) {
+  using namespace plume;
+  constexpr u32 kMost = 0x200;
+  if (num_entries <= kMost)
+    return __real_nvioctlChannel_SubmitGpfifo(fd, entries, num_entries, flags,
+                                              fence_inout);
+  static std::atomic<uint32_t> split{0};
+  const uint32_t n = split.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (n <= 8 || (n & (n - 1)) == 0)
+    logf("a GPU submission of %u gpfifo entries sent in parts of %u (%u so far)",
+         num_entries, kMost, n);
+  nvioctl_fence first = *fence_inout;
+  Result r = __real_nvioctlChannel_SubmitGpfifo(fd, entries, kMost, flags, &first);
+  if (R_FAILED(r))
+    return r; // nothing was sent (Busy: libnx waits and sends the whole again)
+  for (u32 at = kMost; at < num_entries;) {
+    const u32 count = std::min(num_entries - at, kMost);
+    nvioctl_fence f{fence_inout->id, 0};
+    r = __real_nvioctlChannel_SubmitGpfifo(fd, entries + at, count,
+                                           flags & ~kKickoffIncrementFlag, &f);
+    if (r == kKickoffBusy) {
+      svcSleepThread(100'000'000);
+      continue;
+    }
+    if (R_FAILED(r)) {
+      kickoffRefused(r, entries + at, count, flags, f, 0);
+      // A part is with the GPU already: never Busy's "send it all again".
+      return r;
+    }
+    at += count;
+  }
+  *fence_inout = first;
+  return 0;
+}
+
+// remember-me-nx (2026-12-08): who asks the driver why the GPU queue failed, in
+// the kernel's debug output. Ryujinx has neither ioctl and ends when asked, with
+// the log's last lines lost: before 4.0.0 (see above) the driver is not asked,
+// and the failure itself is what gets logged.
+extern "C" Result __real_nvioctlChannel_GetErrorInfo(u32 fd, NvError *out);
+extern "C" Result __real_nvioctlChannel_GetErrorNotification(u32 fd,
+                                                             NvNotification *out);
+static bool errorAsked(const char *what) {
+  MemoryInfo mi{};
+  u32 page = 0;
+  svcQueryMemory(&mi, &page, u64(&errorAsked));
+  char line[512];
+  int n = snprintf(line, sizeof(line), "GPU FAULT query %s, text 0x%lX, callers",
+                   what, (unsigned long)mi.addr);
+  const u64 *fp = static_cast<const u64 *>(__builtin_frame_address(0));
+  for (int i = 0; i < 14 && fp && !(u64(fp) & 7) && n < 480; i++) {
+    n += snprintf(line + n, sizeof(line) - n, " +0x%lX",
+                  (unsigned long)(fp[1] - mi.addr));
+    const u64 *up = reinterpret_cast<const u64 *>(fp[0]);
+    if (up <= fp)
+      break;
+    fp = up;
+  }
+  svcOutputDebugString(line, strlen(line));
+  return hosversionAtLeast(4, 0, 0);
+}
+extern "C" __attribute__((used)) Result
+__wrap_nvioctlChannel_GetErrorInfo(u32 fd, NvError *out) {
+  return errorAsked("GetErrorInfo")
+             ? __real_nvioctlChannel_GetErrorInfo(fd, out)
+             : MAKERESULT(Module_LibnxNvidia, LibnxNvidiaError_NotImplemented);
+}
+extern "C" __attribute__((used)) Result
+__wrap_nvioctlChannel_GetErrorNotification(u32 fd, NvNotification *out) {
+  return errorAsked("GetErrorNotification")
+             ? __real_nvioctlChannel_GetErrorNotification(fd, out)
+             : MAKERESULT(Module_LibnxNvidia, LibnxNvidiaError_NotImplemented);
 }
