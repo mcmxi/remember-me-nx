@@ -138,7 +138,8 @@ def read_cache(path):
 # bytes on, from 192: every specialised variant it made since the GPU rounds had 926, 932-944 from the next word, and
 # the console compiled the ones it drew; checked against the console's list 1109b: 208 holds the plain-fetch masks).
 # Version 7: sasrt_words[20] (constants 950-957 from [12]-[15], 958-973 from [16]-[19]).
-LIST_KEY_SIZES = {3: 184, 4: 192, 5: 216, 6: 264, 7: 296}
+# remember-me-nx (2026-12-08): asura-nx's version 8 is version 7's key (296 bytes), not the base's version 8.
+LIST_KEY_SIZES = {3: 184, 4: 192, 5: 216, 6: 264, 7: 296, 8: 296}
 OFF_SASRT_WORDS = 212
 LIST_KEY_SIZE = 184
 OFF_BOOL_MASK, OFF_BOOL_VALUES, OFF_BLEND_SKIP, OFF_OUTPUT_TRIM, OFF_ALPHA_FUNC = 108, 140, 172, 176, 180
@@ -277,6 +278,37 @@ def sasrt_guess(hashes, spec):
     return g
 
 
+# remember-me-nx (2026-12-08), from the base's tool (dmc_devil-nx DMC-11, port 253): the generic pipeline a specialised key
+# draws with keeps its targets' constants (924, 925 / 927, 990), and plume then drops genericDrops' constants from it.
+GENERIC_KEPT7 = 0xF0010000  # render/pipeline.cpp GetPipelineSlow: what the generic key keeps of sasrt_words[7]
+
+
+def target_bias_927(sw7):
+    """render/pipeline.cpp Build()'s constant 927 beside 925: 2 with asura-nx's fixed16 bit, else 1."""
+    return 2 if sw7 & 0x10000 else 1
+
+
+def generic_of(tail, ps, reserved, no_clip, sw7):
+    """The generic pipeline's constants (GetPipelineSlow), from the tail (900, 901 and the flags) and what it keeps."""
+    kept = sw7 & GENERIC_KEPT7
+    g = dict(tail)
+    if ps and (reserved >> 4) & 0xF:
+        g[924] = (reserved >> 4) & 0xF
+    if ps and reserved >> 8:
+        g[925] = reserved >> 8
+        g[927] = target_bias_927(kept)
+    if ps and kept >> 28:
+        g[990] = kept >> 28
+    if no_clip:
+        g[929] = 0
+    return g
+
+
+def generic_drops(cid):
+    """plume_deko3d's genericDrops: the constants left out of a stage's generic variant. Keep the two lists the same."""
+    return 1000 <= cid <= 1255 or cid in (900, 901, 903, 904, 905, 906, 909, 929) or 920 <= cid <= 923
+
+
 def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
     """blend_skip_on: keep the keys' blend skip (constant 900); off (Renut's renderer since package 30,
     banjo_renut_blend_skip) the pipelines are built without it, whatever the list recorded. alpha_guess: the
@@ -372,7 +404,7 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
             spec[924] = (reserved >> 4) & 0xF
         if ps and reserved >> 8:
             spec[925] = reserved >> 8
-            spec[927] = 1
+            spec[927] = target_bias_927(sw[7])
         for w in range(8):
             for b in range(32):
                 if mask[w] >> b & 1:
@@ -391,6 +423,9 @@ def read_list(path, blend_skip_on, alpha_guess=ALPHA_GUESS):
             out.append((hashes, {k: v for k, v in spec.items() if not 950 <= k <= 957}))
         if any(mask) or alpha_func or tess_kind or any(fetch_types) or plain or no_clip or any(sw):
             out.append((hashes, tail))  # the generic pipeline a specialised key draws with until it is built
+            generic = generic_of(tail, ps, reserved, no_clip, sw[7])
+            if generic != tail:
+                out.append((hashes, generic))
         made = [spec]
         if not alpha_func and ps:
             for guess in alpha_guess:
@@ -486,6 +521,12 @@ def main():
                     help="also every GLSL file's generic variant (2026-10-21, banjo_deko3d_async_variants: what a draw "
                          "uses while its own variant compiles in the background; no constant of the key's state, the "
                          "configuration's A/B ones as for the pipelines)")
+    ap.add_argument('--clamp-guess', action='store_true',
+                    help="remember-me-nx: each pixel shader's generic variant also with constant 990 = 1 (a 7e3 target, "
+                         "dishonored_renut_clamp_7e3): a PC list never has it, and the Switch asks for it on most "
+                         "scene shaders. With --generic for every shader, else for the lists' shaders")
+    ap.add_argument('--shipped-only', action='store_true',
+                    help="(the base) only the shipped configuration's variants, no A/B halves")
     ap.add_argument('--variants', action='append', default=[])
     ap.add_argument('--list', action='append', default=[], help="a Renut pipeline list (renut_pipeline_list)")
     ap.add_argument('--glsl', default=os.path.join(ROOT, 'out', 'deko3d_shaders', 'glsl_opt'))
@@ -615,7 +656,15 @@ def main():
                 continue
             sspec = stage_spec(prefix, spec, vs_shader[0] if vs_shader else None,
                                ps_shader[0] if ps_shader else None, not no_ps)
-            for sspec in round_vs_specs(prefix, config_specs(prefix, shader[1], sspec)):
+            sspecs = list(round_vs_specs(prefix, config_specs(prefix, shader[1], sspec)))
+            if a.shipped_only:
+                sspecs = sspecs[:1]  # config_specs' first: the others are A/B halves
+            # port 253 (the base): each pipeline's own generic variant, what its draws wait for
+            sspecs += [g for g in ({k: v for k, v in s.items() if not generic_drops(k)} for s in sspecs)
+                       if g not in sspecs]
+            if a.clamp_guess:
+                sspecs += [{}, {990: 1}] if prefix == 'ps' else [{}]
+            for sspec in sspecs:
                 defines = variant_defines(shader[1], sspec)
                 if (prefix, h, defines) in seen:
                     continue
@@ -641,7 +690,12 @@ def main():
             shader = glsl_of(prefix, h)
             if shader is None:
                 continue
-            for sspec in config_specs(prefix, shader[1], {}):
+            sspecs = config_specs(prefix, shader[1], {})
+            if a.shipped_only:
+                sspecs = sspecs[:1]
+            if a.clamp_guess and prefix == 'ps':
+                sspecs = sspecs + [{990: 1}]
+            for sspec in sspecs:
                 defines = variant_defines(shader[1], sspec)
                 if (prefix, h, defines) in seen:
                     continue
