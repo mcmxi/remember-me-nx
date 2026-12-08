@@ -178,7 +178,11 @@ if(PLUME_PLATFORM_SWITCH)
         if(EXISTS "${PLUME_SWITCH_PORTLIBS_ROOT}/portlibs/switch/lib/libzstd.a")
             target_link_libraries(plume PUBLIC zstd)
         endif()
-        target_link_libraries(plume PUBLIC z nx)
+        # remember-me-nx: zlib the same way (switch-zlib is not installed here, as sdk/cmake/rexglue_switch.cmake).
+        if(EXISTS "${PLUME_SWITCH_PORTLIBS_ROOT}/portlibs/switch/lib/libz.a")
+            target_link_libraries(plume PUBLIC z)
+        endif()
+        target_link_libraries(plume PUBLIC nx)
     endif()
 
     # banjo-nx (2026-10-17): the deko3d back end (plume_deko3d*.cpp, banjo-nx docs/deko3d-renderer.md): devkitPro's
