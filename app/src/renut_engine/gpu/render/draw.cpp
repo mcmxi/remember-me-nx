@@ -9530,6 +9530,19 @@ SasrtSpecWordsOf(const SharedConstants &sc, const ShaderCacheEntry *vs_entry,
                  const FloatConstants *vsc = nullptr,
                  const Targets *targets = nullptr, u32 color_mask = 0xFFFFu) {
   SasrtSpecWords s{};
+  // remember-me-nx (2026-12-07): before the deko3d test, as Vulkan needs it too
+  // (shader_library.cpp PatchBiasAlphaClamp).
+  if (ps_entry && targets && banjo::renut_gpu::TargetBiasRgbOn()) {
+    for (u32 i = 0; i < targets->color_count && i < 4; ++i) {
+      if (!((color_mask >> (4 * i)) & 0xFu))
+        continue;
+      const HostSurface *c = targets->colors[i];
+      if (IsFixed16Surface(c) && ((c->color_info_word >> 20) & 0x3Fu) != 0u) {
+        s.w[7] |= 0x10000u;
+        break;
+      }
+    }
+  }
   if (!IsDeko3D())
     return s;
   // dishonored-nx (2026-10-31, dishonored_renut_clamp_7e3; port 106): [7] bits
@@ -9555,17 +9568,6 @@ SasrtSpecWordsOf(const SharedConstants &sc, const ShaderCacheEntry *vs_entry,
           (banjo::renut_gpu::TargetBiasRgbOn() ||
            ((c->color_info_word >> 20) & 0x3Fu) == 0u))
         s.w[7] |= 0x10000000u << i;
-    }
-  }
-  if (ps_entry && targets && banjo::renut_gpu::TargetBiasRgbOn()) {
-    for (u32 i = 0; i < targets->color_count && i < 4; ++i) {
-      if (!((color_mask >> (4 * i)) & 0xFu))
-        continue;
-      const HostSurface *c = targets->colors[i];
-      if (IsFixed16Surface(c) && ((c->color_info_word >> 20) & 0x3Fu) != 0u) {
-        s.w[7] |= 0x10000u;
-        break;
-      }
     }
   }
   if (vs_entry && vsc && vs_entry->memExportConstants[0] &&

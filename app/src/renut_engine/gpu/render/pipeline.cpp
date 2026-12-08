@@ -521,6 +521,14 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key,
     if (banjo::renut_gpu::TargetBiasRgbOn())
       spec[spec_count++] = plume::RenderSpecConstant(
           927, (key.sasrt_words[7] & 0x10000u) ? 2u : 1u);
+    // remember-me-nx (2026-12-07): the same range for the biased alpha on
+    // Vulkan, the two constants shader_library.cpp's PatchBiasAlphaClamp adds.
+    if (IsVulkan() && banjo::renut_gpu::TargetBiasRgbOn() &&
+        (key.sasrt_words[7] & 0x10000u)) {
+      spec[spec_count++] =
+          plume::RenderSpecConstant(995, 0xC2000000u); // -32.0f
+      spec[spec_count++] = plume::RenderSpecConstant(996, 0x42000000u); // 32.0f
+    }
   }
   // banjo-nx (banjo_gpu_output_trim): the colour channels the pixel shader
   // leaves 0.

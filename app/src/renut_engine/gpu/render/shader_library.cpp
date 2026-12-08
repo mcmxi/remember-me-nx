@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -119,6 +120,77 @@ ShaderTable &Table() {
 #endif
   });
   return g_table;
+}
+
+// remember-me-nx (2026-12-07): tools/deko3d_glsl_opt.py's pass_fixed16bias for the Vulkan back end. shader_common.h's
+// banjoTrim saturates the alpha it scales by the target's exponent bias, which is wrong for k_16_16 / k_16_16_16_16
+// targets (-32..32): Remember Me's blur targets (bias 5) keep a weight in the alpha, 0.25 * 32 = 8 became 1, and the pass
+// that divides the colour by it came out 8 times too bright. The saturate's 0 and 1 become the specialization constants 995
+// and 996 (defaults 0 and 1), which pipeline.cpp sets to -32 and 32 for those targets. On the SPIR-V, not in
+// shader_common.h: the deko3d GLSL passes match the text that header gives, and 21,593 shaders stay translated as they are.
+void PatchBiasAlphaClamp(std::vector<uint8_t> &bytes, u64 hash) {
+  enum : u32 {
+    kOpExtInst = 12, kOpTypeFloat = 22, kOpConstant = 43, kOpSpecConstant = 50, kOpFunction = 54, kOpDecorate = 71,
+    kOpFMul = 133, kOpPhi = 245, kSpecId = 1, kPow = 26, kFClamp = 43,
+  };
+  std::vector<u32> w(bytes.size() / 4);
+  std::memcpy(w.data(), bytes.data(), w.size() * 4);
+  if (w.size() < 5)
+    return;
+  u32 float_type = 0, zero = 0, one = 0;
+  size_t decorate_at = 0, function_at = 0;
+  std::unordered_set<u32> pows, scales, scaled;
+  std::vector<size_t> clamps;
+  for (size_t i = 5; i < w.size();) {
+    const u32 op = w[i] & 0xFFFFu, n = w[i] >> 16;
+    if (n == 0 || i + n > w.size())
+      return;
+    if (op == kOpDecorate && n == 4 && w[i + 2] == kSpecId && w[i + 3] == 925)
+      decorate_at = i;
+    else if (op == kOpTypeFloat && w[i + 2] == 32)
+      float_type = w[i + 1];
+    else if (op == kOpConstant && n == 4 && w[i + 1] == float_type && w[i + 3] == 0)
+      zero = w[i + 2];
+    else if (op == kOpConstant && n == 4 && w[i + 1] == float_type && w[i + 3] == 0x3F800000u)
+      one = w[i + 2];
+    else if (op == kOpFunction && !function_at) {
+      if (!decorate_at || !zero || !one)
+        return; // no target bias in this shader
+      function_at = i;
+    } else if (op == kOpExtInst && n == 7 && w[i + 1] == float_type && w[i + 4] == kPow)
+      pows.insert(w[i + 2]);
+    else if (op == kOpPhi && n == 7 && w[i + 1] == float_type &&
+             ((pows.count(w[i + 3]) && w[i + 5] == one) || (pows.count(w[i + 5]) && w[i + 3] == one)))
+      scales.insert(w[i + 2]); // biasScale
+    else if (op == kOpFMul && w[i + 1] == float_type && (scales.count(w[i + 3]) || scales.count(w[i + 4])))
+      scaled.insert(w[i + 2]);
+    else if (op == kOpExtInst && n == 8 && w[i + 4] == kFClamp && scaled.count(w[i + 5]) && w[i + 6] == zero &&
+             w[i + 7] == one)
+      clamps.push_back(i);
+    i += n;
+  }
+  if (!function_at)
+    return;
+  if (clamps.empty()) {
+    static std::atomic<u32> missed{0};
+    if (missed.fetch_add(1) < 8)
+      RGPU_WARN("bias alpha clamp not found in shader {:016X}", hash);
+    return;
+  }
+  const u32 low = w[3], high = w[3] + 1;
+  w[3] += 2;
+  for (size_t at : clamps) {
+    w[at + 6] = low;
+    w[at + 7] = high;
+  }
+  const u32 constants[] = {4u << 16 | kOpSpecConstant, float_type, low,  0u,
+                           4u << 16 | kOpSpecConstant, float_type, high, 0x3F800000u};
+  const u32 decorations[] = {4u << 16 | kOpDecorate, low,  kSpecId, 995u,
+                             4u << 16 | kOpDecorate, high, kSpecId, 996u};
+  w.insert(w.begin() + function_at, std::begin(constants), std::end(constants)); // the later place first
+  w.insert(w.begin() + decorate_at, std::begin(decorations), std::end(decorations));
+  bytes.resize(w.size() * 4);
+  std::memcpy(bytes.data(), w.data(), bytes.size());
 }
 
 } // namespace
@@ -236,6 +308,7 @@ std::unique_ptr<plume::RenderShader> CreateCachedShader(plume::RenderDevice *dev
       RGPU_ERROR("SPIR-V decode failed for shader {:016X}", entry.hash);
       return nullptr;
     }
+    PatchBiasAlphaClamp(spirv, entry.hash);
     return device->createShader(spirv.data(), spirv.size(), "main",
                                 plume::RenderShaderFormat::SPIRV);
   }
