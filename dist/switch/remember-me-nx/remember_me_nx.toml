@@ -16,10 +16,11 @@ banjo_deko3d_background_compile_share = 60
 # --- nothing written outside this folder: never write a forwarder NPDM under /atmosphere ---
 banjo_forwarder_program_id = ""
 
-# --- resolution: NOT ON. The key shrinks the 3D image only after the "final composite" shader named in
-# banjo_renut_smaa_after_ps, whose default hashes are Asura's; none is among this game's 21593 shaders (gate 7).
+# --- resolution, OPTION, off by default (2026-12-08: kept as an option, more optimisation needed first).
+# Remove the two # below for 540p in handheld: the whole frame (3D, HUD, menus) at 960x540, so text is a bit softer.
+# Console run g7_res540 against g7_boost (handheld, boost on): Episode 1 18.8 -> 22.9 fps, menus 28.9 -> 45.3 fps.
+# banjo_renut_smaa_after_ps = ""
 # banjo_renut_render_height_handheld = 540
-# banjo_renut_render_height_docked = 540
 
 # --- shadows: no setting of the base applies to this game (asura_*_shadows test Asura's shader hashes and target
 # sizes; disable_shadows is another game's hook), so shadows are as the game draws them ---
