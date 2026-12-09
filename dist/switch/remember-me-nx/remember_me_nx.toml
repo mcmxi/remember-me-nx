@@ -6,8 +6,8 @@ log_level = "info"
 log_file_writer = false          # as tested; written by the logging thread, flushed every second (log_flush_interval)
 log_max_file_size_mb = 100
 
-# --- stock clocks ---
-banjo_gpu_boost = false                  # default true: asks for the 460.8 MHz handheld GPU profile
+# --- clocks: Nintendo's own profiles only, no overclock ---
+banjo_gpu_boost = true                   # handheld: the official 460.8 MHz GPU profile (307.2 without); Episode 1 about 15 -> 18 fps
 banjo_deko3d_compile_wait_boost = false  # default true: CPU boost mode while a draw waits for a shader compile
 
 # --- as asura-nx ships it for the console (asurawrath_nx.toml; default 10, the Ryujinx runs had 100) ---
