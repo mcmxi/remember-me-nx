@@ -28,3 +28,20 @@ fp_moves_modeless = true
 non_volatile_as_local = true
 non_volatile_as_local_keep = ["v64-v127", "v29"]  # v29: sub_82DF2A10 reads it before writing it (as katamari-notes.md:343, v69 / v72)
 elide_lr_stores = true
+
+# Register diet stage 2 (gate 7, 2026-12-09): non_argument_as_local as asura-nx renut_config.toml:28-29, keep list made the
+# Katamari way (katamari-notes.md:347-351): tools/non_argument_audit.py on code generated WITHOUT the option -> ENTRY 281
+# (218 __save*/__rest* helpers, kept by name in the generator), RET 3, HANDOVER 0; tools/diet_keep_list.py wrote the list.
+non_argument_as_local = true
+# 63 ENTRY and 6 RET functions (tools/diet_keep_list.py, from tools/non_argument_audit.py).
+non_argument_as_local_keep = [
+    0x82A1B8A0, 0x82A1BA90, 0x82DF2A10, 0x82DF2EF8, 0x82DF46C0, 0x82DF4B10, 0x82DF4E80, 0x82DF5288,
+    0x82E8C934, 0x82F67404, 0x82F67424, 0x82F68728, 0x82F68754, 0x82F6885C, 0x82F6887C, 0x82F68B1C,
+    0x82F68B3C, 0x82F68ECC, 0x82F68EEC, 0x82F690D8, 0x82F69504, 0x82F69524, 0x82F6980C, 0x82F6982C,
+    0x82F699CC, 0x82F699EC, 0x82F69B74, 0x82F69B94, 0x82F6A19C, 0x82F6A1BC, 0x82F6A2A8, 0x82F6A2C8,
+    0x82F6B3C4, 0x82F6BAA8, 0x82F6BAC8, 0x82F6D07C, 0x82F6D1BC, 0x82F6D1DC, 0x82F71FA4, 0x82F71FC4,
+    0x82F72120, 0x82F72140, 0x82F72EB8, 0x82F72ED8, 0x82F731A4, 0x82F731C4, 0x82F733F0, 0x82F73410,
+    0x82F76DC8, 0x82F76DF4, 0x82F7745C, 0x82F7747C, 0x82F78C48, 0x82F78C68, 0x82F78EA0, 0x82F78EC0,
+    0x82F79260, 0x82F79328, 0x82F7A13C, 0x82F7A15C, 0x82F89D20, 0x82F89D48, 0x82F8A014, 0x82F8A03C,
+    0x82F8A8D8, 0x82F8A8F8, 0x8307BA70, 0x831EE910, 0x831EF2B0,
+]
