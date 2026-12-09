@@ -152,7 +152,7 @@
 "0x82F33250" = { }  # 5 instructions, pointer at 0x82056E60
 "0x82F33658" = { }  # 6 instructions, pointer at 0x82056F20
 "0x82F33670" = { }  # 6 instructions, pointer at 0x82056F28
-"0x82F8A8A4" = { }  # 4 instructions, pointer at 0x8226B330
+"0x82F8A8A4" = { share_registers = true }  # 4 instructions, pointer at 0x8226B330; an unwind funclet: addi r12,r31,320 / addi r1,r31,320 read its parent's r31 (tools/read_before_write.py on the diet codegen; asura-nx codegen-crash-fixes.md section 3)
 "0x82FA1EA0" = { }  # 68 in the gap, then the registered tail sub_82FA1FB0, sub_82FA1FEC, pointer at 0x82062288
 "0x82FA2000" = { }  # 26 in the gap, then the registered tail sub_82FA2068, sub_82FA2084, pointer at 0x82062294
 "0x82FA2098" = { }  # 68 in the gap, then the registered tail sub_82FA21A8, sub_82FA21E4, pointer at 0x82062290

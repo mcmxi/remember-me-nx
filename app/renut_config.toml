@@ -1,4 +1,6 @@
-# Remember Me codegen configuration. No register diet until this game's audits.
+# Remember Me codegen configuration. Register diet stage 1 (gate 7, 2026-12-09): non_volatile_as_local +
+# elide_lr_stores as asura-nx's renut_config.toml:26-28. No guest setjmp / longjmp in this game (tools/find_setjmp.py:
+# no function saves or loads all of r14-r31 / f14-f31; no ppc_setjmp site), so Alice's console glitch does not apply.
 includes = [
   "config/asurawrath_funcs.toml",
   "config/renut_hooks.toml",
@@ -22,3 +24,7 @@ fp_copy_pairs = true
 fp_copy_forwarding = true
 div_inline = true
 fp_moves_modeless = true
+
+non_volatile_as_local = true
+non_volatile_as_local_keep = ["v64-v127", "v29"]  # v29: sub_82DF2A10 reads it before writing it (as katamari-notes.md:343, v69 / v72)
+elide_lr_stores = true
