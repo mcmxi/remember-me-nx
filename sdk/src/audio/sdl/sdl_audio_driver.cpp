@@ -44,6 +44,10 @@ REXCVAR_DEFINE_INT32(audio_dump_output_s, 0, "Audio",
 REXCVAR_DEFINE_INT32(audio_dump_output_from_s, 0, "Audio",
                      "Diagnostic: seconds of SDL output skipped before the dump");
 
+namespace rex::system {
+void NanTrapReport(const char* why);  // nan_trap.cpp (debug_nan_trap)
+}
+
 namespace rex::audio::sdl {
 
 namespace {
@@ -52,8 +56,11 @@ namespace {
 // samples at its fold (switch_audio_system.cpp MixFrameInto); the PC had no count, and a muted run never converts.
 // Counted here on the guest's 6-channel big-endian frame as it is taken, muted or not. Count only: no sample changes.
 // Logged at the 1st, 2nd, 4th, 8th ... frame that had one, the same schedule as the Switch line.
+// ESCALATE step 2 (2026-12-10): the first frame with one, and the frame before it, are written raw (big-endian, 6 channels
+// one after another) to nan_frames.bin in the working folder, with each channel's first non-finite index and bits logged.
 void CountNonFiniteGuestFrame(const float* frame, size_t samples) {
   const auto* words = reinterpret_cast<const uint8_t*>(frame);
+  static std::vector<uint8_t> previous;  // SDL's audio thread only
   uint32_t non_finite = 0;
   for (size_t i = 0; i < samples; ++i) {
     // Exponent bits of a big-endian float: byte 0 bits 6..0 and byte 1 bit 7.
@@ -63,10 +70,39 @@ void CountNonFiniteGuestFrame(const float* frame, size_t samples) {
   if (non_finite != 0) [[unlikely]] {
     static std::atomic<uint64_t> frames_with_non_finite{0};
     const uint64_t n = frames_with_non_finite.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n == 1) rex::system::NanTrapReport("first NaN frame");
+    if (n == 64) rex::system::NanTrapReport("NaN frame 64");
+    if (n == 1) {
+      std::ofstream out("nan_frames.bin", std::ios::binary);
+      if (previous.size() == samples * 4) out.write(reinterpret_cast<const char*>(previous.data()), previous.size());
+      out.write(reinterpret_cast<const char*>(words), std::streamsize(samples * 4));
+      const size_t per = samples / 6;
+      for (size_t c = 0; c < 6; ++c) {
+        size_t first = per, count = 0;
+        for (size_t i = 0; i < per; ++i) {
+          const uint8_t* w = words + (c * per + i) * 4;
+          if ((w[0] & 0x7F) == 0x7F && (w[1] & 0x80) == 0x80) {
+            if (first == per) first = i;
+            ++count;
+          }
+        }
+        auto bits = [&](size_t i) -> uint32_t {
+          const uint8_t* w = words + (c * per + i) * 4;
+          return (uint32_t(w[0]) << 24) | (uint32_t(w[1]) << 16) | (uint32_t(w[2]) << 8) | w[3];
+        };
+        if (first < per)
+          REXLOG_WARN("[audio] first NaN frame, channel {}: {} non-finite from sample {}; bits there {:08X}, before {:08X} "
+                      "{:08X}, last {:08X}", c, count, first, bits(first), first > 1 ? bits(first - 2) : 0,
+                      first > 0 ? bits(first - 1) : 0, bits(per - 1));
+        else
+          REXLOG_WARN("[audio] first NaN frame, channel {}: finite; last {:08X}", c, bits(per - 1));
+      }
+    }
     if ((n & (n - 1)) == 0)
       REXLOG_WARN("[audio] non-finite samples in the guest frame (PC count only): {} in this frame ({} frames so far)",
                   non_finite, n);
   }
+  previous.assign(words, words + samples * 4);
 }
 
 // Diagnostic audio_dump_output_s and the silence report: only SDL's audio thread uses them.

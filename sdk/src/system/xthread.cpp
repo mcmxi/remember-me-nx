@@ -43,6 +43,10 @@
 #include "../core/threading_switch.h"
 #endif
 
+namespace rex::system {
+uint32_t NanTrapAdjustCsr(uint32_t csr);  // nan_trap.cpp
+}
+
 REXCVAR_DEFINE_BOOL(ignore_thread_priorities, true, "Kernel",
                     "Ignores game-specified thread priorities");
 
@@ -756,6 +760,14 @@ void XThread::Execute() {
     ctx->r10.u64 = args[7];
 
   ctx->fpscr.InitHost();
+  // Remember Me (2026-12-10): debug_nan_trap (PC x64; nan_trap.cpp). Off: returns csr as it is.
+  {
+    const uint32_t trapped = rex::system::NanTrapAdjustCsr(ctx->fpscr.csr);
+    if (trapped != ctx->fpscr.csr) {
+      ctx->fpscr.csr = trapped;
+      ctx->fpscr.setcsr(trapped);
+    }
+  }
 
   // Convert this host thread to a fiber so SwitchTo works bidirectionally.
   // Required on Windows before any CreateFiber; provides the fallback handle
