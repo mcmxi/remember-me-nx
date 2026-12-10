@@ -139,11 +139,26 @@ bool SwitchAudioDriver::MixFrameInto(float* stereo_out, const StereoFold& fold, 
   }
   std::array<float, kChannelSamples * 2> folded;
   bool rest_silent = false;  // blur-nx (2026-11-13, #62)
+  // Base ports 399 / 457 (sleeping-dogs-nx's post-cutscene audio dropout): each channel is made finite before the
+  // fold, so one NaN or infinite channel no longer turns both speakers into NaN (zeroed below: silence). Counted
+  // in the profiler's audio line (59) and, for a play log without the profiler, logged at the 1st, 2nd, 4th, 8th ...
+  // frame that had one (Remember Me, 2026-12-10: the sound stopped for good after the Ep1 intermission movie).
+  uint32_t non_finite = 0;
   const float frame_gain = gain * StereoFrameGain(frame, kChannelSamples, &rest_silent);
   if (rest_silent) {
-    conversion::front_2_of_6_BE_to_interleaved_2_LE(folded.data(), frame, kChannelSamples, fold.scale * frame_gain);
+    conversion::front_2_of_6_BE_to_interleaved_2_LE(folded.data(), frame, kChannelSamples, fold.scale * frame_gain,
+                                                    &non_finite);
   } else {
-    conversion::sequential_6_BE_to_interleaved_2_LE(folded.data(), frame, kChannelSamples, fold, frame_gain);
+    conversion::sequential_6_BE_to_interleaved_2_LE(folded.data(), frame, kChannelSamples, fold, frame_gain,
+                                                    &non_finite);
+  }
+  if (non_finite != 0) [[unlikely]] {
+    RexSwitchPerfAdd(59, non_finite);
+    static std::atomic<uint64_t> frames_with_non_finite{0};
+    const uint64_t n = frames_with_non_finite.fetch_add(1, std::memory_order_relaxed) + 1;
+    if ((n & (n - 1)) == 0)
+      REXLOG_WARN("[audio] non-finite samples zeroed before the stereo fold: {} in this frame ({} frames so far{})",
+                  non_finite, n, rest_silent ? ", front pair only" : "");
   }
   for (size_t i = 0; i < folded.size(); ++i) {
     stereo_out[i] += folded[i];
@@ -366,17 +381,25 @@ void SwitchAudioSystem::FillAndAppend(size_t buffer_index) {
   // How much the mix saturates before it is clipped (the crackling in handheld mode). Counting only.
   float pico = 0.0f;
   uint32_t saturated = 0;
+  uint32_t extra_non_finite = 0;  // base port 399: a non-finite sum of finite channels, counted as well
   if (REXCVAR_GET(audio_mute)) {
     std::memset(samples, 0, kBufferBytes);
   } else {
     for (size_t i = 0; i < output.mix.size(); ++i) {
-      const float value = std::isfinite(output.mix[i]) ? output.mix[i] : 0.0f;
+      float value = output.mix[i];
+      if (!std::isfinite(value)) [[unlikely]] {
+        ++extra_non_finite;
+        value = 0.0f;
+      }
       const float magnitude = std::fabs(value);
       pico = std::max(pico, magnitude);
       saturated += magnitude > 1.0f ? 1 : 0;
       samples[i] = static_cast<s16>(std::lrint(std::clamp(value, -1.0f, 1.0f) * 32767.0f));
       pcm_nonzero |= samples[i] != 0;
     }
+  }
+  if (extra_non_finite != 0) [[unlikely]] {
+    RexSwitchPerfAdd(59, extra_non_finite);
   }
   RexSwitchPerfAdd(21, saturated);
   RexSwitchPerfAdd(22, pico >= 0.98f ? 1 : 0);
