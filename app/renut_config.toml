@@ -24,6 +24,10 @@ fp_copy_pairs = true
 fp_copy_forwarding = true
 div_inline = true
 fp_moves_modeless = true
+# Remember Me (2026-12-10): the combat audio NaN. Wwise (AK::EventManager, sub_82D46670) feeds vexptefp -inf (a silent
+# volume's log); the polynomial gave NaN (inf - floor(inf)) where the 360 gives 0, and it stuck in all six channels.
+# The base's fix (ultimate-fixes.md:604, rex/ppc/intrinsics.h vmx_expte_range_ps): 0 below -126, +inf from 128.
+vmx_expte_range = true
 
 non_volatile_as_local = true
 non_volatile_as_local_keep = ["v64-v127", "v29"]  # v29: sub_82DF2A10 reads it before writing it (as katamari-notes.md:343, v69 / v72)
