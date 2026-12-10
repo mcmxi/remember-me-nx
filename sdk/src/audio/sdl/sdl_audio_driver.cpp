@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -46,6 +47,27 @@ REXCVAR_DEFINE_INT32(audio_dump_output_from_s, 0, "Audio",
 namespace rex::audio::sdl {
 
 namespace {
+
+// Remember Me (2026-12-10, audio NaN question in playbooks/ESCALATE.md step 1): the Switch driver counts non-finite
+// samples at its fold (switch_audio_system.cpp MixFrameInto); the PC had no count, and a muted run never converts.
+// Counted here on the guest's 6-channel big-endian frame as it is taken, muted or not. Count only: no sample changes.
+// Logged at the 1st, 2nd, 4th, 8th ... frame that had one, the same schedule as the Switch line.
+void CountNonFiniteGuestFrame(const float* frame, size_t samples) {
+  const auto* words = reinterpret_cast<const uint8_t*>(frame);
+  uint32_t non_finite = 0;
+  for (size_t i = 0; i < samples; ++i) {
+    // Exponent bits of a big-endian float: byte 0 bits 6..0 and byte 1 bit 7.
+    const uint8_t* w = words + i * 4;
+    if ((w[0] & 0x7F) == 0x7F && (w[1] & 0x80) == 0x80) ++non_finite;
+  }
+  if (non_finite != 0) [[unlikely]] {
+    static std::atomic<uint64_t> frames_with_non_finite{0};
+    const uint64_t n = frames_with_non_finite.fetch_add(1, std::memory_order_relaxed) + 1;
+    if ((n & (n - 1)) == 0)
+      REXLOG_WARN("[audio] non-finite samples in the guest frame (PC count only): {} in this frame ({} frames so far)",
+                  non_finite, n);
+  }
+}
 
 // Diagnostic audio_dump_output_s and the silence report: only SDL's audio thread uses them.
 struct DumpOutput {
@@ -321,6 +343,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
         for (int32_t k = 0; k < burst && !driver->frames_queued_.empty(); ++k) {
           float* buffer = driver->frames_queued_.front();
           driver->frames_queued_.pop();
+          CountNonFiniteGuestFrame(buffer, size_t(channel_samples_) * 6);
           const size_t start = driver->burst_.size();
           driver->burst_.resize(start + size_t(sample_count));
           if (REXCVAR_GET(audio_mute)) {
@@ -381,6 +404,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
     } else {
       auto buffer = driver->frames_queued_.front();
       driver->frames_queued_.pop();
+      CountNonFiniteGuestFrame(buffer, size_t(channel_samples_) * 6);
       // blur-nx (2026-11-16, the 15 ms batch): with a dump asked for, the dump gets the mix even when the output is muted
       // (tools/run_pc.ps1 always mutes; the batch's inexact audio natives are checked from the dumps of two runs).
       const bool muted = REXCVAR_GET(audio_mute);
