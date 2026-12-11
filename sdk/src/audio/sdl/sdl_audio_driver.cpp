@@ -68,9 +68,9 @@ void CountNonFiniteGuestFrame(const float* frame, size_t samples) {
     if ((w[0] & 0x7F) == 0x7F && (w[1] & 0x80) == 0x80) ++non_finite;
   }
   // 2026-12-10 (HANDOFF item 17): with the audio NaN fixed no frame triggers the report; also log the trap table every
-  // 11250 frames (256 samples at 48 kHz: about 60 s of audio), to see which NaN-creating sites remain. No-op without the trap.
+  // 11250 frames (measured 2026-12-10 in g7_trap_expte: every 30 s), to see which NaN-creating sites remain. No-op without the trap.
   static uint64_t frames_seen = 0;  // SDL's audio thread only
-  if (++frames_seen % 11250 == 0) rex::system::NanTrapReport("timed, about 60 s of audio each");
+  if (++frames_seen % 11250 == 0) rex::system::NanTrapReport("timed, every 11250 frames (30 s)");
   if (non_finite != 0) [[unlikely]] {
     static std::atomic<uint64_t> frames_with_non_finite{0};
     const uint64_t n = frames_with_non_finite.fetch_add(1, std::memory_order_relaxed) + 1;
