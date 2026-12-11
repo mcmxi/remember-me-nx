@@ -19,6 +19,20 @@
 #include "renut_engine/gpu/banjo_renut_tuning.h"  // blur-nx (2026-11-10, port 76; its key 213): OcclusionQueriesOn
 #include "renut_engine/gpu/log.h"
 #include "renut_engine/gpu/render/surfaces.h"  // blur-nx (2026-11-10, port 76; its key 215): NoteSurfaceHeader
+// gears-nx (2026-11-20): real occlusion queries (gears_occlusion_real); copied 2026-12-11
+#include "renut_engine/gpu/backend/backend.h"
+#include "renut_engine/gpu/backend/queued.h"
+#include "renut_engine/gpu/backend/render_thread.h"
+#include "renut_engine/gpu/backend/video.h"
+#include "renut_engine/gpu/guest/command_buffers.h"
+#if defined(PLUME_DEKO3D)
+#include <plume_deko3d.h>  // gears-nx (2026-12-11): Deko3DReportCounter / Deko3DQueryPoolWords (as gpu_profile.cpp:19)
+#endif
+#include <rex/cvar.h>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <algorithm>
 
 using namespace renut::gpu;
@@ -318,6 +332,33 @@ void D3DDevice_BlockUntilIdle_hook(u32 device) {
 // data word of it holds 0xFFFFFEED). A game whose image has GetData adds RENUT_D3DQUERY_GETDATA_HOOK(sub_<address>) to
 // the hook list below (or calls AnswerOcclusionQuery from a GetData hook of its own), and runs post-codegen again
 // (tools/post_codegen.py: direct_calls.py --redo) so GetData's callers go through the hooked entry.
+// gears-nx (2026-11-20): real occlusion queries. Gears' UE3 culls nearly everything it draws by occlusion queries (the
+// measuring key below at 0: draws at Fish in a Barrel's start 442,000 -> 33,000 a 10 s window), and every query read
+// "1000 samples passed": nothing behind a wall was ever culled. With this on, D3DQuery_Issue's BEGIN and END each
+// put a samples-passed report of the GPU (deko3d's DkCounter_SamplesPassed) into the render thread's stream, in order
+// with the draws, into a ring of report pairs; GetData answers with END minus BEGIN once the GPU has written both (the
+// report's timestamp word, zeroed when the pair is handed out, is no longer 0), and "1000 passed" until then, as
+// before. Never a wait: UE3's result spins on GetData until it is ready, so a query the GPU has not run yet reads
+// visible instead of stalling the game on the GPU.
+// remember-me-nx (2026-12-11): copied from Gears-NX (StevensND/Gears-NX app/src/renut_engine/gpu/d3d/hooks/state.cpp:
+// 471-637, 709-717; same UE3, same Renut base). Remember Me's log answers occlusion queries the same way (the
+// "[renut] occlusion query ...: answered with 1000 samples passed" lines): its UE3 culled nothing behind a wall either.
+// Changes: our addresses (Issue sub_82C5A080, GetData sub_82C5A330: the two functions holding 0xFFFFFEED; Issue tests
+// flags 2 = BEGIN and 1 = END like Gears'), our query layout (Blur's, kept from AnswerOcclusionQuery), and the report
+// made with plume's call directly (Gears' record::ReportCounter exists only for the base's command stage, port 251,
+// which this tree does not have; gpu_profile.cpp makes the same call on the same list).
+REXCVAR_DEFINE_BOOL(gears_occlusion_real, false, "Gears/Graphics",
+                    "Occlusion queries answered with the GPU's real count of samples passed when it is in by the time "
+                    "the game asks (visible until then): primitives behind walls are culled as on the console")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// gears-nx (2026-11-20): a measuring key, not for play. Every occlusion query is answered "1000 samples passed", so UE3
+// never culls a primitive behind a wall (the console's GPU gives the real count and Gears culls by it). 0 here hides
+// everything a query tests: the drop in draws a frame is the most real queries could save.
+REXCVAR_DEFINE_INT32(gears_occlusion_fake_samples, 1000, "Gears/Debug",
+                     "Measuring only: the samples every occlusion query reads as passed (1000, the reference's; 0 culls "
+                     "everything a query tests)")
+    .range(0, 1000000)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 namespace renut::gpu::native {
 namespace {
 constexpr u32 kQueryFakeSamples = 1000;  // the SDK's query_occlusion_fake_sample_count
@@ -336,6 +377,134 @@ void QueryLe(u8 *p, u32 v) {
 // range). Answers written at the pointer's own page were never read: GetData read the sentinel there and said not ready.
 u32 QueryBlockPhysical(u32 p) { return (p & 0x1FFFFFFFu) + ((((p >> 20) + 0x200u) & 0x1000u)); }
 
+// gears-nx (2026-11-20, gears_occlusion_real): the ring of samples-passed report pairs and the queries' pairs.
+namespace {
+constexpr u32 kOcclusionPairs = 4096;  // ~100 queries a frame: a pair is handed out again ~40 frames later
+std::unique_ptr<plume::RenderQueryPool> g_occlusion_pool;           // render thread
+std::atomic<const volatile uint64_t *> g_occlusion_words{nullptr};  // its memory (CPU uncached), 2 words a report
+std::atomic<bool> g_occlusion_pool_asked{false};
+std::mutex g_occlusion_mutex;
+struct OcclusionPair {
+  u32 pair = 0;
+  bool ended = false;
+};
+std::unordered_map<u32, OcclusionPair> g_occlusion_queries;  // by query object; g_occlusion_mutex
+u32 g_occlusion_next = 0;
+std::atomic<uint64_t> g_occlusion_counts[4];  // answered with a count above 0, with 0, not in yet, without a pair
+}  // namespace
+bool g_occlusion_query_open = false;  // render thread: between a BEGIN and its END (draw.cpp keeps such draws)
+
+bool RealOcclusionOn() {
+#if defined(PLUME_DEKO3D)
+  static const bool on = REXCVAR_GET(gears_occlusion_real) && IsDeko3D();
+  return on;
+#else
+  return false;
+#endif
+}
+
+namespace {
+void OcclusionReportLocked(u32 index) {
+#if defined(PLUME_DEKO3D)
+  VideoState &s = State();
+  if (s.command_list && g_occlusion_pool)
+    plume::Deko3DReportCounter(s.command_list, g_occlusion_pool.get(), index, 2);  // DkCounter_SamplesPassed
+#else
+  (void)index;
+#endif
+}
+}  // namespace
+
+// D3DQuery_Issue(query, flags), on the game's thread, after the game's own: BEGIN (flags bit 2) hands the query a pair
+// and queues its first report, END (bit 1) its second; the draws between went into the stream in between (the deferred
+// Begin*Vertices ones are flushed first).
+void NoteOcclusionIssue(u32 query, u32 flags) {
+  if (!RealOcclusionOn())
+    return;
+  const u8 *q = GuestPtr<u8>(query);
+  if (!q || QueryBe(q + 4) != 9 || !(flags & 3))
+    return;
+  const u32 device_va = QueryBe(q);
+  if (IsRecordingCommandBuffer(device_va))
+    return;
+  const volatile uint64_t *words = g_occlusion_words.load(std::memory_order_acquire);
+  if (!words) {
+    if (!g_occlusion_pool_asked.exchange(true)) {
+      render_thread::Queue([] {
+        VideoState &s = State();
+        g_occlusion_pool = s.device ? s.device->createQueryPool(kOcclusionPairs * 2) : nullptr;
+#if defined(PLUME_DEKO3D)
+        if (g_occlusion_pool)
+          g_occlusion_words.store(plume::Deko3DQueryPoolWords(g_occlusion_pool.get()), std::memory_order_release);
+#endif
+        RGPU_INFO("[gears] occlusion queries: a ring of {} report pairs {} (gears_occlusion_real)", kOcclusionPairs,
+                  g_occlusion_pool ? "made" : "NOT made");
+      });
+    }
+    return;
+  }
+  FlushDeferredVertices(device_va);
+  u32 index;
+  {
+    std::lock_guard lock(g_occlusion_mutex);
+    if (flags & 2) {  // BEGIN
+      const u32 pair = g_occlusion_next++ % kOcclusionPairs;
+      auto *w = const_cast<uint64_t *>(words) + size_t(pair) * 4;  // both reports' value and timestamp words
+      w[0] = w[1] = w[2] = w[3] = 0;
+      g_occlusion_queries[query] = OcclusionPair{pair, false};
+      index = pair * 2;
+    } else {  // END
+      const auto it = g_occlusion_queries.find(query);
+      if (it == g_occlusion_queries.end() || it->second.ended)
+        return;
+      it->second.ended = true;
+      index = it->second.pair * 2 + 1;
+    }
+  }
+  const bool begin = (flags & 2) != 0;
+  render_thread::Queue([index, begin] {
+    OcclusionReportLocked(index);
+    g_occlusion_query_open = begin;
+  });
+}
+
+// The samples GetData reads for an issued query: the GPU's count once both reports are in, else the fallback.
+u32 OcclusionSamples(u32 query, u32 fallback) {
+  if (!RealOcclusionOn())
+    return fallback;
+  const volatile uint64_t *words = g_occlusion_words.load(std::memory_order_acquire);
+  u32 pair = 0;
+  bool have = false;
+  {
+    std::lock_guard lock(g_occlusion_mutex);
+    const auto it = g_occlusion_queries.find(query);
+    if (it != g_occlusion_queries.end() && it->second.ended) {
+      pair = it->second.pair;
+      have = true;
+    }
+  }
+  u32 samples = fallback;
+  if (!have || !words) {
+    g_occlusion_counts[3].fetch_add(1, std::memory_order_relaxed);
+  } else {
+    const volatile uint64_t *w = words + size_t(pair) * 4;
+    if (w[1] && w[3]) {
+      const uint64_t a = w[0], b = w[2];
+      samples = b >= a ? u32(std::min<uint64_t>(b - a, 0xFFFFFFFFull)) : fallback;
+      g_occlusion_counts[samples ? 0 : 1].fetch_add(1, std::memory_order_relaxed);
+    } else {
+      g_occlusion_counts[2].fetch_add(1, std::memory_order_relaxed);
+    }
+  }
+  static std::atomic<uint32_t> calls{0};
+  if ((calls.fetch_add(1, std::memory_order_relaxed) + 1) % 5000 == 0)
+    RGPU_INFO("[gears] occlusion queries (gears_occlusion_real), so far: {} answered with the GPU's count ({} of them 0 "
+              "samples: culled), {} not in yet (visible), {} without a pair (visible)",
+              g_occlusion_counts[0].load() + g_occlusion_counts[1].load(), g_occlusion_counts[1].load(),
+              g_occlusion_counts[2].load(), g_occlusion_counts[3].load());
+  return samples;
+}
+
 bool AnswerOcclusionQuery(u32 query) {
   if (!banjo::renut_gpu::OcclusionQueriesOn())
     return false;
@@ -343,6 +512,9 @@ bool AnswerOcclusionQuery(u32 query) {
   if (!q || QueryBe(q + 4) != 9 || !(q[20] & 0x40))
     return false;
   const u32 blocks = std::min<u32>(QueryBe(q + 148), 30);
+  // gears-nx (2026-11-20): gears_occlusion_fake_samples, or the GPU's count (gears_occlusion_real).
+  static const u32 fake = u32(REXCVAR_GET(gears_occlusion_fake_samples));
+  u32 samples = OcclusionSamples(query, fake);
   bool answered = false;
   for (u32 i = 0; i < blocks; ++i) {
     const u32 pointer = QueryBe(q + 28 + 4 * i);
@@ -352,8 +524,9 @@ bool AnswerOcclusionQuery(u32 query) {
     // reference's answer for every query is 1000 passed.
     u8 *block = GuestPhysicalPtr<u8>(QueryBlockPhysical(pointer));
     std::memset(block, 0, 64);
-    QueryLe(block + 0, kQueryFakeSamples);   // Total_A
-    QueryLe(block + 16, kQueryFakeSamples);  // ZPass_A
+    QueryLe(block + 0, samples);   // Total_A
+    QueryLe(block + 16, samples);  // ZPass_A
+    samples = 0;  // gears-nx: the later blocks add nothing (the count is the first block's)
     answered = true;
   }
   if (answered) {
@@ -531,6 +704,15 @@ BANJO_RENUT_UNHOOKED_HOOK(sub_8263ED90, D3DDevice_EndIndexedVertices_hook);
 BANJO_RENUT_HOOK_RAW(sub_82C5A330) {
   ::renut::gpu::native::AnswerOcclusionQuery(ctx.r3.u32);
   __imp__sub_82C5A330(ctx, base);
+}
+// gears-nx (2026-11-20, gears_occlusion_real): D3DQuery_Issue (Remember Me's sub_82C5A080: the device at query +0,
+// flags bit 2 BEGIN, bit 1 END: rlwinm. r11,r4,0,30,30 / clrlwi. r11,r4,31), the game's own first, then the query's
+// report into the render thread's stream. Gears-NX state.cpp:709-717 (its sub_82242AC0), in the raw form of the
+// GetData hook above.
+BANJO_RENUT_HOOK_RAW(sub_82C5A080) {
+  const u32 query = ctx.r3.u32, flags = ctx.r4.u32;
+  __imp__sub_82C5A080(ctx, base);
+  ::renut::gpu::native::NoteOcclusionIssue(query, flags);
 }
 
 // Render state getters (0x839E8248, field 0).

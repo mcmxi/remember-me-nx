@@ -579,6 +579,22 @@ Result __wrap_svcSetThreadCoreMask(Handle handle, s32 preferred_core, u32 affini
   return __real_svcSetThreadCoreMask(handle, preferred_core, affinity_mask);
 }
 
+// gears-nx (2026-11-20, guest_thread_entry_cores): the current thread's cores, any of the process's (core 3 too: the
+// real call, not the wrap above, which takes the system core out of a mask of several cores); its priority is left
+// alone. Copied 2026-12-11 from StevensND/Gears-NX sdk/src/core/threading_switch.cpp:387-391 (and its
+// RexSwitchCurrentThreadPriority). Gears' XAudio mixer at mask 0xF preferring core 3: 0 requests without data.
+bool RexSwitchSetCurrentThreadCores(int preferred, unsigned mask) {
+  const u32 m = u32(mask) & RexSwitchProcessCoreMask();
+  if (m == 0 || preferred < 0 || preferred > 3 || !(m & (1u << preferred))) return false;
+  return R_SUCCEEDED(__real_svcSetThreadCoreMask(CUR_THREAD_HANDLE, preferred, m));
+}
+
+int RexSwitchCurrentThreadPriority(void) {
+  s32 priority = 0;
+  if (R_FAILED(svcGetThreadPriority(&priority, CUR_THREAD_HANDLE))) return -1;
+  return int(priority);
+}
+
 int RexSwitchInitSystemCore(void) {
   {
     std::lock_guard<std::mutex> lock(g_sys_mutex);

@@ -38,7 +38,10 @@
 #include <rex/vec128.h>
 
 #if REX_PLATFORM_SWITCH
+#include <cstdlib>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "../core/threading_switch.h"
 #endif
@@ -70,6 +73,62 @@ static size_t GuestHostStackBytes() {
   static const size_t bytes = size_t(REXCVAR_GET(switch_guest_stack_mb)) << 20;
   return bytes;
 }
+
+// gears-nx (2026-11-20): guest threads placed by their entry point. Their names (XThread<id>) change from run to run,
+// so switch_thread_cores cannot name them; their start addresses do not. Each guest thread logs its start address as
+// it starts (to find the one to place: match its name with the profiler's thread lines of the same run) and takes the
+// mask listed for it here, set by the thread itself (no svcSetThreadCoreMask on another thread: port 103). A mask with
+// core 3 (the system's core) is taken only by a thread at the game threads' 0x3B or lower (a larger number).
+// remember-me-nx (2026-12-11): copied from StevensND/Gears-NX sdk/src/system/xthread.cpp:88-142 and its call in
+// XThread::Execute (:854). Gears' XAudio mixer (38-40 % of a core on cores 0-2, as our Wwise "AK::EventManager" at
+// 30-52 %): 0xF preferring core 3 took its late audio blocks to 0 on the console. Our own try, the Wwise thread alone on
+// core 3 (0x8, log 020), starved it (core 3 3-10 % idle): this keeps cores 0-2 allowed. switch_thread_cores' named
+// path cannot do it: it prefers the lowest core and goes through the wrap that takes core 3 out of a wider mask.
+REXCVAR_DEFINE_STRING(guest_thread_entry_cores, "", "Threading",
+                      "Host core masks for guest threads by their entry point, taken as each starts: a comma-separated "
+                      "list of ADDRESS=MASK in hex (bits 0-3 = cores 0-3, within the process's; the highest core "
+                      "preferred). Example: \"829D1000=0xF\". Empty: no change")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#if REX_PLATFORM_SWITCH
+namespace {
+struct EntryCores {
+  uint32_t address;
+  uint32_t mask;
+};
+const std::vector<EntryCores>& GuestEntryCores() {
+  static const std::vector<EntryCores> table = [] {
+    std::vector<EntryCores> t;
+    const std::string spec = REXCVAR_GET(guest_thread_entry_cores);
+    size_t at = 0;
+    while (at < spec.size()) {
+      size_t end = spec.find(',', at);
+      if (end == std::string::npos) end = spec.size();
+      const std::string item = spec.substr(at, end - at);
+      const size_t eq = item.find('=');
+      if (eq != std::string::npos) {
+        const uint32_t address = uint32_t(std::strtoul(item.substr(0, eq).c_str(), nullptr, 16));
+        const uint32_t mask = uint32_t(std::strtoul(item.substr(eq + 1).c_str(), nullptr, 16)) & 0xF;
+        if (address && mask) t.push_back({address, mask});
+      }
+      at = end + 1;
+    }
+    return t;
+  }();
+  return table;
+}
+void PlaceGuestThreadByEntry(const std::string& name, uint32_t entry) {
+  uint32_t mask = 0;
+  for (const EntryCores& e : GuestEntryCores())
+    if (e.address == entry) mask = e.mask;
+  if (!mask) return;  // (our XThread start line already names every thread's start address)
+  const int priority = RexSwitchCurrentThreadPriority();
+  const int preferred = 31 - __builtin_clz(mask);
+  const bool ok = (!(mask & 0x8) || priority >= 0x3B) && RexSwitchSetCurrentThreadCores(preferred, mask);
+  REXLOG_INFO("[threads] guest thread {} starts at {:08X}: cores {:#x} preferring {} {} (priority {:#x}; "
+              "guest_thread_entry_cores)", name, entry, mask, preferred, ok ? "taken" : "not taken", priority);
+}
+}  // namespace
+#endif
 
 #if REX_PLATFORM_SWITCH
 namespace {
@@ -738,6 +797,9 @@ void XThread::Execute() {
     return;
   }
 
+#if REX_PLATFORM_SWITCH
+  if (guest_thread_) PlaceGuestThreadByEntry(thread_name_, creation_params_.start_address);  // gears-nx (2026-11-20)
+#endif
   auto* ctx = thread_state_->context();
   uint8_t* base = memory->virtual_membase();
 

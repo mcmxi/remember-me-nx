@@ -15561,6 +15561,9 @@ uint64_t g_frame_splits = 0;
 // before). sasrt-nx (2026-11-08, sasrt_gpu_export_raster_discard):
 // allow_vs_exports: a vertex shader's memory exports allowed (the draw's render
 // state writes nothing; its exports still happen).
+namespace native {
+extern bool g_occlusion_query_open;  // gears-nx (2026-11-20): d3d/hooks/state.cpp, gears_occlusion_real
+}
 [[gnu::noinline]] bool SasrtInertDrawLocked(const u8 *device_state,
                                             bool allow_vs_exports = false) {
   const GuestDevice device(device_state);
@@ -15848,7 +15851,9 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
   // the targets (SasrtInertDrawLocked). The chain's next draw then finds no
   // kept state of this one (its sequence number is not the last kept + 1): the
   // full path.
-  if (sasrt::gpu_round::On(sasrt::gpu_round::kInertDraws)) {
+  // gears-nx (2026-11-20, gears_occlusion_real): not between an occlusion query's BEGIN and END: UE3's query boxes write
+  // no colour and no depth, and the GPU's samples-passed count is what they are drawn for.
+  if (sasrt::gpu_round::On(sasrt::gpu_round::kInertDraws) && !native::g_occlusion_query_open) {
     const GuestDevice inert_device(device_state);
     const u32 dc = inert_device.valid()
                        ? u32(inert_device.dev().m_ControlPacket.DepthControl)

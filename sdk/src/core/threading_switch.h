@@ -158,6 +158,11 @@ bool RexSwitchSetCurrentThreadPriorityOk(int priority);
  * accepted it. See the long comment in the .cpp.
  */
 bool RexSwitchSetCurrentThreadCore(int core);
+/* gears-nx (2026-11-20): the current thread's cores, any of the process's (core 3 too, unlike
+ * RexSwitchSetCurrentThreadMask); its priority is left alone. Whether the kernel accepted it. And the current
+ * thread's priority (-1 if unknown). */
+bool RexSwitchSetCurrentThreadCores(int preferred, unsigned mask);
+int RexSwitchCurrentThreadPriority(void);
 
 /*
  * banjo-nx (2026-10-20, from sa2-nx): the calling thread's core mask (the process's cores only) with 'preferred' as its preferred
