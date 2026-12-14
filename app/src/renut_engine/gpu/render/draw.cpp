@@ -4329,13 +4329,15 @@ UploadAllocation UploadFloatConstants(const FloatConstants &constants,
   if (need > 256 * 16)
     std::memset(out + 256 * 16, 0, kFloatConstantsUboBytes - 256 * 16);
   // The upload memory is write-combined: written in order, never read.
+  // banjo-nx (2026-11-20): the key read once here, not a call (and its static's guard) for every group.
+  const bool nan_flush = banjo::renut_gpu::ConstNanFlushOn();
   for (uint64_t remaining = groups; remaining;) {
     const u32 group = u32(std::countl_zero(remaining));
     remaining &= ~(uint64_t(1) << (63 - group));
     CopyAndSwapGroup(
         constants.Register(group * 4), last.bytes + group * kConstantGroupBytes,
         out + group * kConstantGroupBytes,
-        banjo::renut_gpu::ConstNanFlushOn()); // banjo-nx (2026-10-28)
+        nan_flush); // banjo-nx (2026-10-28)
   }
   // Every register of those groups is in the upload, with the bytes it has
   // now.
@@ -4598,6 +4600,7 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
     // - g). banjo-nx (2026-10-27): one count instead of a test a group.
     const u32 count = u32(std::countl_one(remaining << first));
     alignas(16) u32 lanes[64 * kConstantGroupBytes / 4];
+    const bool nan_flush = banjo::renut_gpu::ConstNanFlushOn();  // banjo-nx (2026-11-20): once, not a call a group
     for (u32 k = 0; k < count; ++k) {
       const u32 group = first + k;
       // banjo-nx (2026-10-27, render thread night): swapped on the way (a
@@ -4607,7 +4610,7 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
           constants.Register(group * 4),
           last.bytes + group * kConstantGroupBytes,
           reinterpret_cast<u8 *>(lanes + k * (kConstantGroupBytes / 4)),
-          banjo::renut_gpu::ConstNanFlushOn());
+          nan_flush);
       last.valid[group / 8] |= 0xFu << (group % 8 * 4);
       for (u32 q = 0; q < 4; ++q)
         last.lit_owner[group * 4 + q] =
