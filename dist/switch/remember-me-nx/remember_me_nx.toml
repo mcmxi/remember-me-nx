@@ -29,3 +29,9 @@ banjo_renut_render_height_handheld = 540
 # Only if the console's own shader file (deko3d_shaders.bin) is to be left out: switch-deploy.ps1 -Fallback1470 writes
 # the next line into the copy it sends.
 # banjo_deko3d_uam_prmt = false
+
+# 2026-12-14, render-thread turn-offs (asura-nx docs/render-thread-turn-offs.md:14-15, rows :27 and :54):
+# no "made cacheable again" line in any console (016-025) or Ryujinx log of ours: a 0 over the whole session turns it off.
+banjo_renut_stream_redeem = false
+# Only feeds the 10 s report's libnx line; "The player's toml turns them off; that needs no A/B" (:48).
+switch_perf_count_calls = false
