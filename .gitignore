@@ -52,8 +52,8 @@ pgo-inplace/*
 # Local workspace & build artifacts (never commit)
 deko3d_glsl*.bin
 *.bin.idx
-dist/switch/asura-nx/*.bin
-dist/switch/asura-nx/*.nro
+dist/switch/remember-me-nx/*.bin
+dist/switch/remember-me-nx/*.nro
 .superpowers/
 .vscode/
 backup/

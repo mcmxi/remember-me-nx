@@ -27,7 +27,7 @@
  * An emulator runs NROs without a loader, as CodeStatic memory, which can't be unmapped. There the code stays where it is
  * and the swap is tested on pages of its own instead.
  *
- * banjo_code_blocks = false in katamari.toml turns it off. The cvars aren't read yet, so this looks at the file itself; the
+ * banjo_code_blocks = false in the port's toml (REX_SWITCH_TOML_NAME: remember_me_nx.toml) turns it off. The cvars aren't read yet, so this looks at the file itself; the
  * cvar is in guest_memory_switch.cpp, so the key is known. The built-in defaults can't turn it off.
  */
 #if defined(__SWITCH__)
@@ -38,6 +38,12 @@
 #include <string.h>
 
 #include <switch.h>
+
+// gears-nx (copied 2026-12-14, references\Gears-NX\sdk\src\ui\switch_code_blocks.cpp:43-44, 200-201): the port's own
+// toml. The list below had only Asura's and Katamari's names, so remember_me_nx.toml's banjo_code_blocks was never read.
+#ifndef REX_SWITCH_TOML_NAME
+#define REX_SWITCH_TOML_NAME "remember_me_nx.toml"
+#endif
 
 extern "C" {
 // The executable's first instruction. Not __start__, an absolute linker symbol that is never relocated (the first build of
@@ -190,7 +196,7 @@ bool TurnedOffInToml() {
   const char* nro = __system_argv[0];
   const char* bar = strrchr(nro, '/');
   if (!bar) return false;
-  const char* toml_names[] = {"asurawrath_nx.toml", "asura_wrath_recomp.toml", "katamari.toml"};
+  const char* toml_names[] = {REX_SWITCH_TOML_NAME};
   for (const char* toml_name : toml_names) {
     char path[FS_MAX_PATH];
     const int n = snprintf(path, sizeof(path), "%s%.*s%s", strchr(nro, ':') ? "" : "sdmc:",
