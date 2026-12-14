@@ -1,0 +1,90 @@
+name: Bug report
+description: A crash, a hang, a wrong picture, broken sound or a control problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. One problem per report, please.
+        **Never attach game files** (`default.xex`, the `game_root` folder, or shader packages): they can't be shared here.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem?
+      options:
+        - Crash or freeze (the game closes, or the console needs the power button)
+        - Hang (the picture stops, the game keeps running)
+        - Graphics (missing, wrong or flickering picture)
+        - Audio (crackle, missing or wrong sound)
+        - Controls or input
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the game, and what were you doing?
+      description: Episode and area (the name shown when an area loads), and the last thing you did before the problem.
+      placeholder: "Episode 1, Slum 404: the problem happens every time I open the door after the first fight."
+    validations:
+      required: true
+  - type: dropdown
+    id: repeat
+    attributes:
+      label: Does it happen again at the same place?
+      options:
+        - "Yes, every time"
+        - "Sometimes"
+        - "Only once so far"
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Which build?
+      description: The commit or release you built or downloaded (for example `8674a8e3`).
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where did you run it?
+      options:
+        - Switch, handheld
+        - Switch, docked
+        - Ryujinx
+        - PC build
+    validations:
+      required: true
+  - type: input
+    id: console
+    attributes:
+      label: Console and firmware (Switch only)
+      placeholder: "Switch OLED, firmware 19.0.1, Atmosphere 1.8.0"
+  - type: input
+    id: edition
+    attributes:
+      label: Game edition (region and language)
+      placeholder: "Europe, English"
+    validations:
+      required: true
+  - type: input
+    id: clocks
+    attributes:
+      label: Clocks (Switch only)
+      description: Stock, or your overclock (CPU / GPU MHz).
+      placeholder: "CPU 1785 / GPU 921.6"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Attach the newest `remember_me_nx_NNN.log` from `/switch/remember-me-nx/logs/` (drag the file in here).
+        A photo or screenshot of the problem helps too.
+  - type: textarea
+    id: settings
+    attributes:
+      label: Changed settings
+      description: Any lines you changed in `remember_me_nx.toml`, if any.
+      render: toml

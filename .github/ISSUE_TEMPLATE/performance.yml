@@ -1,0 +1,63 @@
+name: Performance report
+description: A place where the game runs slowly or stutters
+title: "[Performance]: "
+labels: ["performance"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Slow places help us find what to fix. The log has the numbers we need: please attach it.
+        **Never attach game files.**
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the game?
+      description: Episode and area, and what was happening (a fight, a cutscene, walking through a crowd...).
+    validations:
+      required: true
+  - type: input
+    id: fps
+    attributes:
+      label: About how fast does it run there?
+      placeholder: "20-25 fps, with short stops every few seconds"
+  - type: input
+    id: build
+    attributes:
+      label: Which build?
+      description: The commit or release (for example `8674a8e3`).
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where did you run it?
+      options:
+        - Switch, handheld
+        - Switch, docked
+        - Ryujinx
+    validations:
+      required: true
+  - type: input
+    id: console
+    attributes:
+      label: Console and firmware (Switch only)
+      placeholder: "Switch OLED, firmware 19.0.1, Atmosphere 1.8.0"
+  - type: input
+    id: edition
+    attributes:
+      label: Game edition (region and language)
+      placeholder: "Europe, English"
+    validations:
+      required: true
+  - type: input
+    id: clocks
+    attributes:
+      label: Clocks
+      description: Stock, or your overclock (CPU / GPU MHz).
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Attach the newest `remember_me_nx_NNN.log` from `/switch/remember-me-nx/logs/`.
