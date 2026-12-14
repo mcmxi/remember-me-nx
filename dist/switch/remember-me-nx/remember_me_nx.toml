@@ -16,12 +16,12 @@ banjo_deko3d_background_compile_share = 60
 # --- nothing written outside this folder: never write a forwarder NPDM under /atmosphere ---
 banjo_forwarder_program_id = ""
 
-# --- resolution, OPTION, off by default (2026-12-08: kept as an option, more optimisation needed first).
-# Remove the two # below for 540p in handheld: the whole frame (3D, HUD, menus) at 960x540, so text is a bit softer.
-# Builds from 2026-12-14 on: the in-game menu's handheld 540p does the same (only the second line is needed there).
-# Console run g7_res540 against g7_boost (handheld, boost on): Episode 1 18.8 -> 22.9 fps, menus 28.9 -> 45.3 fps.
-# banjo_renut_smaa_after_ps = ""
-# banjo_renut_render_height_handheld = 540
+# --- resolution: 540p in handheld, 720p docked (the default since 2026-12-14, after console logs
+# 024/025). The whole handheld frame (3D, HUD, menus) is 960x540, so text is a bit softer. Console: menus about
+# 30 -> 50 fps; run g7_res540 vs g7_boost: Episode 1 18.8 -> 22.9 fps. For 720p in handheld put a # before the last
+# line (or pick 720p in the in-game menu, Plus + Minus). The first line is only needed by builds before 2026-12-14.
+banjo_renut_smaa_after_ps = ""
+banjo_renut_render_height_handheld = 540
 
 # --- shadows: no setting of the base applies to this game (asura_*_shadows test Asura's shader hashes and target
 # sizes; disable_shadows is another game's hook), so shadows are as the game draws them ---

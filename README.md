@@ -65,38 +65,32 @@ Folder `/switch/remember-me-nx/`:
 
 ---
 
-## Resolution: 720p (default) or 540p
+## Resolution: 540p handheld, 720p docked
 
-The game renders at **720p (1280x720)** by default. **540p (960x540)** is an option for handheld mode: faster, a bit softer.
+With the sample `remember_me_nx.toml`, the game renders at **540p (960x540) in handheld mode** and **720p (1280x720)
+docked**. 540p is faster; the whole frame is 540p, HUD and menus included, so text is a bit softer (still readable).
 
-**In the game:** open the settings menu with **Plus + Minus**, set the handheld resolution to 540p and close the menu. It
-takes effect when the menu closes and is saved in `remember_me_nx.toml`.
+**In the game:** open the settings menu with **Plus + Minus**; on the Settings tab, **Handheld resolution** and **Docked
+resolution** take 480p / 540p / 720p (D-pad Left / Right). The change applies when the menu closes (Plus) and is saved in
+`remember_me_nx.toml`.
 
-**Or in the file:** open `remember_me_nx.toml` on the SD card and remove the `#` at the start of these two lines:
-
-```toml
-# banjo_renut_smaa_after_ps = ""
-# banjo_renut_render_height_handheld = 540
-```
-
-so they read:
+**Or in the file:** the handheld line in `remember_me_nx.toml` is
 
 ```toml
-banjo_renut_smaa_after_ps = ""
 banjo_renut_render_height_handheld = 540
 ```
 
-Put the `#` back (or delete the two lines) for 720p again.
+Put a `#` in front of it (or set it to 720) for 720p in handheld. Docked has its own line,
+`banjo_renut_render_height_docked` (720 when it is not set).
 
-- Tested on a console in handheld mode with the overclock (2026-12-08, before later speed-ups): menus about 29 -> 45 fps,
-  Episode 1 about 19 -> 23 fps. The whole frame is 540p, HUD and menus included (softer text, still readable).
+- Console, handheld, overclocked, 2026-12-14: menus about 30 fps at 720p -> about 50 fps at 540p. Episode 2 at 540p:
+  mostly 15-27 fps; in the heaviest spots the CPU side is the limit, so a lower resolution does not help there.
 - 540p uses its own shader variants, so expect more shader-compile stutter the first time you play at 540p.
-- Docked mode has its own setting, `banjo_renut_render_height_docked` (default 720). Docked 540p has not been tested.
-- The menu also offers 480p (853x480): not tested in this game.
-- Builds from before 2026-12-14 need the file method: their menu setting alone fell back to 720p.
+- Not tested: 480p, and 540p docked.
+- Builds from before 2026-12-14 also need `banjo_renut_smaa_after_ps = ""` (in the sample file): without it, their
+  540p fell back to 720p after a few frames.
 
 ---
-
 ## Credits
 
 - **Dontnod Entertainment and Capcom**: creators of *Remember Me* (2013). This is an unofficial fan port with no
