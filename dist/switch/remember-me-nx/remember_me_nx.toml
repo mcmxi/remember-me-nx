@@ -35,3 +35,5 @@ banjo_renut_render_height_handheld = 540
 banjo_renut_stream_redeem = false
 # Only feeds the 10 s report's libnx line; "The player's toml turns them off; that needs no A/B" (:48).
 switch_perf_count_calls = false
+# Gears port 244 (7b1c7b3d): the 10 s report's per-draw counts off with the logs kept; fps/render/GPU lines stay.
+banjo_renut_draw_counts = false
