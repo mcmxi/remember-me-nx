@@ -92,6 +92,20 @@ REXCVAR_DEFINE_BOOL(banjo_renut_core_layout, false, "Banjo/Enhancements",
                     "under the object table's lock); configs/banjo_renut_core_layout_on.toml to try it on the console")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// remember-me-nx (2026-12-14, gate 7; copied from masseffect-nx upstream's masseffect_exclusive_core,
+// app/src/native/me_resolution.cpp:47 + me_ring_wait.cpp:208): see D3DDevice_Swap_hook.
+extern "C" void RexSwitchPerfExclusiveCore(int core);
+extern "C" void RexSwitchPerfNoteThreadRole(unsigned role);
+REXCVAR_DEFINE_INT32(rm_exclusive_core, -1, "Remember Me",
+                     "Switch: pin the hottest guest thread (Main XThread) to this core alone and move every other "
+                     "thread off it (profiler, sdk switch_perf.cpp; needs logging on, as rex_profile.log); 10 + core = "
+                     "the same, light guest threads (< 35 % of a core) allowed on it too; 20 + core = UE3's render thread "
+                     "(the thread calling D3D Swap) raised to priority 0x2B, above Renut's render thread (0x2C) and "
+                     "workers (0x2D); 30 + core = both; -1 = off. Mass Effect: 22 gave +1.8 fps, 32 its best profile. "
+                     "Do not combine with banjo_renut_core_layout")
+    .range(-1, 32)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 using namespace renut::gpu;
 
 // Kernel exports the device code uses.
@@ -924,9 +938,16 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
       RGPU_INFO("[renut] banjo_renut_core_layout: the guest main thread on core 0, the other guest threads on cores "
                 "1-2 ({} threads set)", moved);
     }
+    if (REXCVAR_GET(rm_exclusive_core) >= 0) {
+      RexSwitchPerfExclusiveCore(REXCVAR_GET(rm_exclusive_core));
+      RGPU_INFO("[renut] rm_exclusive_core = {}: applied by the profiler at its next reports",
+                REXCVAR_GET(rm_exclusive_core));
+    }
 #endif
   }
 #if REX_PLATFORM_SWITCH
+  // rm_exclusive_core 20 + K: the render thread is the one with the most of these marks (masseffect-nx upstream).
+  RexSwitchPerfNoteThreadRole(1);
   static thread_local bool t_ue3_render_placed = false;
   if (!t_ue3_render_placed && REXCVAR_GET(banjo_renut_core_layout)) {
     t_ue3_render_placed = true;
