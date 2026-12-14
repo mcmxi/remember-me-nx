@@ -19653,15 +19653,29 @@ void DepthHandOverBeforeBindLocked(HostSurface *surface,
     if (d->handed_from == surface)
       holders.push_back(d);
   // The last resolve's destination takes the image; any other is drawn.
-  for (size_t i = holders.size(); i-- > 0;) {
-    HostTexture &d = *holders[i];
-    if (take && surface->generation == d.handed_generation &&
-        surface->writes == d.handed_writes && TakeImageLocked(d, *surface)) {
-      take = false;
-      continue;
+  // sa2-nx (2026-11-24, its 1.0.8; via Gears-NX draw.cpp:20977-21014): the
+  // others are drawn FIRST, from the image as their resolves read it, and only
+  // then does the last one take it. The taker used to go first: TakeImageLocked
+  // swaps the target's image (and with it its generation) for the destination's
+  // old one, so every other destination's MaterialiseLocked found the target
+  // changed and lost its resolve (the 10 s line's "lost"), keeping an old
+  // frame's content. Remember Me, Ryujinx with banjo_renut_smaa = false: 128
+  // lost of 1698 hand-overs in 420 s before this.
+  HostTexture *taker = nullptr;
+  if (take) {
+    for (size_t i = holders.size(); i-- > 0;) {
+      if (surface->generation == holders[i]->handed_generation &&
+          surface->writes == holders[i]->handed_writes) {
+        taker = holders[i];
+        break;
+      }
     }
-    MaterialiseLocked(d, false);
   }
+  for (HostTexture *d : holders)
+    if (d != taker)
+      MaterialiseLocked(*d, false);
+  if (taker && !TakeImageLocked(*taker, *surface))
+    MaterialiseLocked(*taker, false);
 }
 
 // banjo-nx (2026-10-18, banjo_deko3d_draw_resolves): a single-sampled colour
