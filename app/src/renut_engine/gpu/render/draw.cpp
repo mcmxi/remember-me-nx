@@ -5263,6 +5263,12 @@ struct SlotLast {
   // it answered at (null: no skip; every other writer of the slot clears it).
   const BindEffects *obj_fx = nullptr;
   uint64_t obj_gen = 0, obj_frame = 0, obj_layout = 0;
+  // banjo-nx (2026-11-20, render-thread batch #29): g_texture_bind_gen when 'epoch' was last found to be the buckets'
+  // (TextureBindingEpoch) for a binding the buckets key (no depth words, no hand-over, A/B 35 on); ~0: not known. Every
+  // bucket raise raises the generation (textures.h BumpTexturePage / BumpTextureVa), so while it is the same the buckets
+  // are and the two table reads (8 KB apart, a miss each in the c15 profile) give the same epoch: TextureObjectHolds'
+  // checked_gen, for the slot's last answer.
+  uint64_t checked_gen = ~0ull;
 };
 SlotLast g_slot_last[d3d::kTextureFetchSlots];
 uint64_t g_tex_slot_skips = 0; // the 10 s line's (TextureAnswersReport)
@@ -5367,10 +5373,21 @@ inline uint64_t BindingEpoch(const BindEffects &fx, const TextureFetch &fetch,
              ? g_texture_epoch | (uint64_t(1) << 63)
              : TextureBindingEpoch(fetch.BasePage(), va) & ~(uint64_t(1) << 63);
 }
-inline bool SlotLastHolds(const SlotLast &l, u32 va, const TextureFetch &fetch,
+// banjo-nx (2026-11-20, render-thread batch #29): the slot's last epoch against BindingEpoch, without the bucket reads
+// while the binding generation is the one it was last found at (SlotLast::checked_gen).
+inline bool SlotLastEpochHolds(SlotLast &l, const TextureFetch &fetch, u32 va) {
+  const bool fine = !(l.fx.depth_source || l.fx.handover_surface || l.fx.handover_image) && FineTextureEpochs();
+  if (fine && l.checked_gen == g_texture_bind_gen && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 170)  // A/B 170
+    return true;
+  if (l.epoch != BindingEpoch(l.fx, fetch, va))
+    return false;
+  l.checked_gen = fine ? g_texture_bind_gen : ~0ull;
+  return true;
+}
+inline bool SlotLastHolds(SlotLast &l, u32 va, const TextureFetch &fetch,
                           const d3d::BaseTexture *header) {
   return l.valid && l.va == va && header && l.frame == TextureFrameLocked() &&
-         l.epoch == BindingEpoch(l.fx, fetch, va) &&
+         SlotLastEpochHolds(l, fetch, va) &&
          (!l.fx.depth_source || l.depth_epoch == g_depth_epoch) &&
          SameBytes<24>(l.device, fetch.dword) &&
          SameBytes<24>(l.header, &header->Format) &&
@@ -6014,6 +6031,11 @@ void FillTextures(const GuestDevice &device, u32 fetch_mask,
       last.fx = from.fx;
       last.layout_epoch =
           g_layout_epoch; // its transitions were just applied (round 4)
+      // banjo-nx (2026-11-20, batch #29): the memo's epoch is the buckets' now (checked on a hit, made after a bind)
+      last.checked_gen = !(from.fx.depth_source || from.fx.handover_surface || from.fx.handover_image) &&
+                                 FineTextureEpochs()
+                             ? g_texture_bind_gen
+                             : ~0ull;
       last.obj = nullptr;
       last.obj_fx = nullptr; // banjo-nx (2026-10-28)
       // banjo-nx (2026-10-27, Phase A): the answer into the slot's texture
@@ -6129,6 +6151,16 @@ void FillTextures(const GuestDevice &device, u32 fetch_mask,
   // mask hold the defaults in both.
   static u32 last_mask = ~0u;
   static u32 last_words[d3d::kTextureFetchSlots][4];
+  ++g_texture_fills;
+  // banjo-nx (2026-11-20, render-thread batch #18): a call that does not ask (the fast path's, the verify forms') skips
+  // the compare and the copy of every slot's words: only DrawStateLocked asks, and it takes the answer only when the
+  // call before its own was its own too (texture_fill_before == held_texture_fill: g_texture_fills counts every call).
+  // The table is marked unknown, so an answer after a skipped call is "not the same" as before such a call.
+  // A/B 170 (banjo-nx's 300; the base's targets stay below 256, port 188): its off half does both as before.
+  if (!same_as_last && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 170) {
+    last_mask = ~0u;
+    return;
+  }
   bool same = fetch_mask == last_mask;
   for (u32 bits = fetch_mask; bits; bits &= bits - 1) {
     const u32 r = u32(std::countr_zero(bits));
@@ -6138,7 +6170,6 @@ void FillTextures(const GuestDevice &device, u32 fetch_mask,
     std::memcpy(last_words[r], words, sizeof(words));
   }
   last_mask = fetch_mask;
-  ++g_texture_fills;
   if (same_as_last)
     *same_as_last = same;
 }
