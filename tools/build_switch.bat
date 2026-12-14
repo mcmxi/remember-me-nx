@@ -40,4 +40,5 @@ if not "%GUARD_FORMS%"=="" findstr /x /i /c:"SASRT_HOT_GUARD_FORMS:BOOL=%GUARD_F
 if not "%BANJO_RECONFIGURE%"=="" (
   cmake %BANJO_RECONFIGURE% "%BUILD_DIR%" || exit /b 1
 )
-cmake --build "%BUILD_DIR%" -j %JOBS% %*
+cmake --build "%BUILD_DIR%" -j %JOBS% %* || exit /b 1
+call "%~dp0check_post_codegen.bat"
