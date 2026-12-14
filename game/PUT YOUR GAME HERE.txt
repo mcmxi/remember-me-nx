@@ -1,0 +1,16 @@
+Put your own Xbox 360 copy of Remember Me in this folder, then double-click BUILD.bat one folder up.
+
+Extracted, it must look like this (no extra folder in between):
+
+    game\
+      default.xex
+      ExampleGame\
+        CookedXbox360Final\
+        Movies\
+        WwiseAudio\
+        ...
+      (and whatever else your disc has)
+
+Have a disc image instead? Put the single .iso file here; BUILD.bat extracts it.
+
+Nothing in this folder is ever uploaded or committed to git.

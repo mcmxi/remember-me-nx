@@ -25,7 +25,7 @@ Xbox 360 GPU.
 | Speed | about 30 fps on average in Episode 1, with drops to about 14 fps in the heaviest moments (1 % lows) |
 | Clocks used for those numbers | overclocked: CPU 1785 MHz, GPU 921.6 MHz. At stock clocks it is slower |
 | Known problems | occasional audio crackle (about 0.2 % of audio blocks late); not every episode played to the end yet |
-| Releases | none yet: build from source |
+| Releases | source only: you build it from your own copy ([Easy build](#easy-build), [CHANGELOG](CHANGELOG.md)) |
 
 Work in progress, in the order planned: real occlusion queries (in; results still arrive late, being fixed), the audio
 thread's core placement, then GPU savings from the other UE3 ports' settings.
@@ -38,30 +38,77 @@ over.
 ## What you need
 
 - A Switch with custom firmware that runs homebrew (`.nro`). An overclock tool is recommended.
-- Your own Xbox 360 copy of Remember Me: its `default.xex` and its game files.
-- To build: Windows, Python 3, LLVM/Clang and the Visual Studio Build Tools (host tools and the PC build), and
-  [devkitPro](https://devkitpro.org) with devkitA64, libnx and deko3d (the Switch build).
+- Your own Xbox 360 copy of Remember Me, extracted (or as one `.iso`).
+- A 64-bit Windows PC to build it: 16 GB of memory or more, about 40 GB free.
 
 ## Build
+
+### Easy build
+
+Three steps; the first build takes **two to three hours** on a fast PC (longer on others).
+
+1. **Get it ready.** On the [Releases page](https://github.com/mcmxi/remember-me-nx/releases) download
+   "Source code (zip)" and unzip it to a short folder with no spaces, such as `C:\remember-me-nx` (or `git clone`).
+   Put your game into its `game` folder ([PUT YOUR GAME HERE.txt](game/PUT%20YOUR%20GAME%20HERE.txt) shows the layout).
+2. **Double-click `BUILD.bat`.** It first says which tools are missing, with these links; install them and run it again.
+
+   | Tool | Where | Note |
+   |---|---|---|
+   | Python 3.10+ | [python.org](https://www.python.org/downloads/) | tick "Add python.exe to PATH"; then `python -m pip install numpy` |
+   | Visual Studio 2022 Build Tools | [download](https://visualstudio.microsoft.com/visual-cpp-build-tools/) | tick "Desktop development with C++" |
+   | LLVM (Clang) 19+ | [releases](https://github.com/llvm/llvm-project/releases/latest) | the `LLVM-...-win64.exe` installer |
+   | devkitPro | [installer](https://github.com/devkitPro/installer/releases) | tick "Switch Development" (devkitA64, libnx, deko3d) |
+   | Vulkan SDK | [LunarG](https://vulkan.lunarg.com/sdk/home#windows) | only its shader tools are used |
+   | MSYS2 with Clang | [msys2.org](https://www.msys2.org/) | then in its window: `pacman -S --needed mingw-w64-clang-x86_64-clang zstd` |
+
+   It makes the game code, the program and the console's shader file from your copy. Full output goes to
+   `build_log.txt`; if it stops, fix what it says and run it again: finished steps are kept.
+3. **Copy and start.** Copy everything inside the `SD` folder to the root of your SD card. Then do **not** start it from
+   the Album (it needs the full memory): make a forwarder with [Sphaira](https://github.com/NaGaa95/sphaira/releases):
+   find the game, press **X**, choose **Install Forwarder**, set **Address Space** to **39-bit**, choose **Create
+   Forwarder**. Or hold **R** while starting any installed game and pick it in the homebrew menu.
+
+`BUILD.bat /check` only checks the tools and the game folder.
+
+### Updating
+
+`git pull` (or unzip the newer source over the same folder), run `BUILD.bat` again: only what changed is rebuilt. Then
+copy everything inside **`SD_UPDATE`** to the card. It holds only the program and its shaders, so your settings and saves
+stay.
+
+**Get told about new versions:** on GitHub, click **Watch** -> **Custom** -> **Releases**.
+
+### By hand (developers)
 
 1. Put the game's `default.xex` at `app/assets/default.xex` (ignored by git; never commit it).
 2. `tools\build_host.bat`: builds the host `rexglue` code generator.
 3. `powershell -File tools\codegen.ps1`, then `python tools\post_codegen.py`: recompiles the game's code into
    `app\generated` (ignored by git).
 4. `tools\build_pc.bat` (PC build, for testing) or `tools\build_switch.bat` (Switch NRO; add
-   `CMAKE_EXTRA=-DBANJO_SWITCH_LTO=ON` for the faster LTO build).
+   `CMAKE_EXTRA=-DBANJO_SWITCH_LTO=ON` for the faster LTO build). These scripts name the maintainer's tool folders;
+   `tools/easy_build/easy_build.py` has the same commands for any PC, shader steps included.
 
 ## On the SD card
 
-Folder `/switch/remember-me-nx/`:
+```text
+/switch/remember-me-nx/
+  remember-me-nx.nro      the program
+  remember_me_nx.toml     settings (made once from dist/switch/remember-me-nx/, then yours)
+  deko3d_shaders.bin      the game's shaders compiled for the console, made on your PC (needed: without them it stutters badly)
+  deko3d_shaders.bin.idx  its index
+  pipeline_list.bin       which shaders are drawn how; the console adds to it
+  game_root/              the files of your copy (default.xex and ExampleGame/)
+  remember_me_nx/         your saves, made by the game
+```
 
-| File | What it is |
-|---|---|
-| `renut.nro` | the build |
-| `remember_me_nx.toml` | settings (start from `dist/switch/remember-me-nx/remember_me_nx.toml`) |
-| `game_root/` | the game's files from your copy |
-| `deko3d_shaders.bin` + `.idx` | precompiled shaders, made from your copy's shaders (optional; without them shaders are compiled while playing, which stutters) |
-| `remember_me_nx/` | saves. To test any episode, see [`saves/`](saves/README.md): a finished-game save with every episode unlocked |
+The build **hard-links** `SD\...\game_root` to your files in `game` (no second 6 GB on the PC; on a drive that cannot,
+it copies).
+
+`shaders/pipeline_list.bin` in this repository is the recipe for the shader file: the hashes of the shaders, the render
+states and vertex layouts they are drawn with (720p and 540p). It holds no shader code and no game data; the shaders
+themselves come from your copy.
+
+To test any episode, see [`saves/`](saves/README.md): a finished-game save with every episode unlocked.
 
 ---
 
@@ -85,7 +132,7 @@ Put a `#` in front of it (or set it to 720) for 720p in handheld. Docked has its
 
 - Console, handheld, overclocked, 2026-12-14: menus about 30 fps at 720p -> about 50 fps at 540p. Episode 2 at 540p:
   mostly 15-27 fps; in the heaviest spots the CPU side is the limit, so a lower resolution does not help there.
-- 540p uses its own shader variants, so expect more shader-compile stutter the first time you play at 540p.
+- 540p uses its own shader variants; the shader file `BUILD.bat` makes holds them too.
 - Not tested: 480p, and 540p docked.
 - Builds from before 2026-12-14 also need `banjo_renut_smaa_after_ps = ""` (in the sample file): without it, their
   540p fell back to 720p after a few frames.

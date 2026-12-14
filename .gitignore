@@ -57,7 +57,15 @@ dist/switch/remember-me-nx/*.nro
 .superpowers/
 .vscode/
 backup/
-game/
+# game/ holds the player's copy (BUILD.bat); only its note is tracked
+**/game/*
+!/game/PUT YOUR GAME HERE.txt
+# The shader recipe BUILD.bat compiles from: shader hashes and render states only, no game code
+!/shaders/pipeline_list.bin
+# BUILD.bat's output
+/SD/
+/SD_UPDATE/
+/build_log.txt
 input/
 output/
 scratch/

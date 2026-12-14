@@ -944,6 +944,8 @@ if(REXGLUE_PLATFORM_SWITCH)
     if(NOT EXISTS "${RENUT_ICON}")
         set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/katamari_icon.jpg")
     endif()
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" RM_VERSION LIMIT_COUNT 1)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
     set(RENUT_ICON_ARG)
     if(EXISTS "${RENUT_ICON}")
         set(RENUT_ICON_ARG ICON "${RENUT_ICON}")
@@ -951,7 +953,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
         AUTHOR "remember-me-nx"
-        VERSION "1.0.2"
+        VERSION "${RM_VERSION}"  # the VERSION file at the repository root
         ${RENUT_ICON_ARG})
 endif()
 

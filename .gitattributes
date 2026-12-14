@@ -1,0 +1,3 @@
+# cmd.exe needs CRLF, also in a source zip
+BUILD.bat text eol=crlf
+shaders/pipeline_list.bin binary
