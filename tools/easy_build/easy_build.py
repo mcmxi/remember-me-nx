@@ -418,6 +418,7 @@ def build(tools):
              os.path.join(ROOT, 'out', 'renut_image.bin')]
 
     def generate():
+        os.makedirs(GEN, exist_ok=True)  # a fresh clone has no app\generated (git keeps no empty folder)
         for n in os.listdir(GEN):
             if n != 'rexglue.cmake':
                 p = os.path.join(GEN, n)
