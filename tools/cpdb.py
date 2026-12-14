@@ -2,7 +2,7 @@
 """katamari-nx (2026-11-01): Beautiful Katamari's CPDB decompression, read from the game's own code.
 
 A compressed file of d02.dat-d05.dat (flag 0x40 in its record of the executable's file tables, see
-docs/katamari-notes.md, "rc8") starts with a 16-byte header: "CPDB", the coding (byte 4; bytes 5-7 are 0), 0, the
+docs/base-port-notes.md, "rc8") starts with a 16-byte header: "CPDB", the coding (byte 4; bytes 5-7 are 0), 0, the
 uncompressed size (big endian). The loader (sub_824A77D0) picks the decoder by the coding byte: 0 stored (the bytes
 after the header), 1 plain LZSS, 2 Huffman LZSS. The rest is a bit stream: 64-bit big-endian words, each read from
 its least significant bit (sub_824B3340):

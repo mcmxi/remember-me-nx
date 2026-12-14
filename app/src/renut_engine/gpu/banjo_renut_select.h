@@ -28,12 +28,12 @@ inline bool Active() {
 }  // namespace banjo::renut_gpu
 
 // katamari-nx (2026-10-30): Renut's hooks are written at N&B's addresses. Until each is moved to Beautiful Katamari's
-// function (docs/katamari-notes.md, "Renut's renderer at Katamari's addresses"), KATAMARI_RENUT_HOOKS = 0 compiles the
+// function (docs/base-port-notes.md, "Renut's renderer at Katamari's addresses"), KATAMARI_RENUT_HOOKS = 0 compiles the
 // handlers but overrides no guest function: an N&B address is an unrelated function in this game.
 #ifndef KATAMARI_RENUT_HOOKS
 #define KATAMARI_RENUT_HOOKS 0
 #endif
-// katamari-nx: a hook tools/renut_hook_remap_katamari.py could not place in this game (no counterpart in XDK 2.0.5632,
+// katamari-nx: a hook tools/renut_hook_remap_base.py could not place in this game (no counterpart in XDK 2.0.5632,
 // or not proven): the handler compiles, nothing is registered.
 #define BANJO_RENUT_UNHOOKED_HOOK(subroutine, function) \
   [[maybe_unused]] static constexpr auto banjo_renut_unhooked_##subroutine = &function;

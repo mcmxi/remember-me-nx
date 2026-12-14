@@ -16,14 +16,14 @@ says otherwise. A new port's differ wherever they name the game: its manifest, i
 | See what the base changed from katamari-nx 1.0.1 | [changelog.md](changelog.md), a line per port, then the port's full row in [ultimate-fixes.md](ultimate-fixes.md) |
 | Find out why a switch is off, or turn one on for a game | [off-by-default.md](off-by-default.md) |
 | Check that the Switch build's one flush mode (CG-13, on) suits a game | `tools/cg13_census.ps1` on the PC build: [building.md](building.md) section 6, [off-by-default.md](off-by-default.md) section 2 |
-| Fix a picture bug | A RenderDoc capture first: [porting-a-360-game-prompt.md](porting-a-360-game-prompt.md), appendix B, with Katamari's depth-of-field blur in [katamari-notes.md](katamari-notes.md) as the worked example |
+| Fix a picture bug | A RenderDoc capture first: [porting-a-360-game-prompt.md](porting-a-360-game-prompt.md), appendix B, with Katamari's depth-of-field blur in [base-port-notes.md](base-port-notes.md) as the worked example |
 | Run a build on the console | [porting-a-360-game-prompt.md](porting-a-360-game-prompt.md), appendix A (sys-botbase, sys-ftpd-light, `tools/switch_remote.py`); [building.md](building.md) section 6 on measuring |
 | Take the base's later ports into a port | [building.md](building.md) section 7 (`tools/ult_port_sync.py`), then each port's row in [ultimate-fixes.md](ultimate-fixes.md) |
 | Make the game's CPU side faster | [hand-and-machine-optimising-guide.md](hand-and-machine-optimising-guide.md) (sasrt-nx's, with the later tools), then [optimising-functions.md](optimising-functions.md) (the method in full) and [sasrt-batch-cc2.md](sasrt-batch-cc2.md) (register liveness, stack forwarding, the calling-convention traps) |
 | Take load off the render thread | [render-thread-turn-offs.md](render-thread-turn-offs.md): the keys a port turns off when its own console log shows a 0 over whole gameplay sessions, and the measurements a player's build turns off |
 | Fix a crash the code generation caused | [codegen-crash-fixes.md](codegen-crash-fixes.md): the kinds of bug, and the scans that find more of each |
 | Port a game built with a later XDK | [xdk-notes.md](xdk-notes.md) |
-| See a whole port, step by step | [katamari-notes.md](katamari-notes.md) |
+| See a whole port, step by step | [base-port-notes.md](base-port-notes.md) |
 
 ## Every page
 
@@ -44,7 +44,7 @@ what in it still applies.
 | [hand-and-machine-optimising-guide.md](hand-and-machine-optimising-guide.md) | Guide | sasrt-nx's guide (2026-11-11): measuring first, machine copies, hand natives, the order that paid off, a checklist for one function |
 | [optimising-functions.md](optimising-functions.md) | Guide | The hot-function method written for Katamari: the machine track, the hand track, console profiles, checking, measuring, PGO |
 | [sasrt-batch-cc2.md](sasrt-batch-cc2.md) | Record | sasrt-nx's handoff of port 121: whole-program register liveness for the machine copies, stack forwarding, the trap and calling-convention rules, its results |
-| [katamari-notes.md](katamari-notes.md) | Record | katamari-nx's notes, 2026-10-30 to 11-05: code generation, Renut at Katamari's addresses, the shaders, the hot functions, Ryujinx, every console test, 1.0.0 and 1.0.1 |
+| [base-port-notes.md](base-port-notes.md) | Record | katamari-nx's notes, 2026-10-30 to 11-05: code generation, Renut at Katamari's addresses, the shaders, the hot functions, Ryujinx, every console test, 1.0.0 and 1.0.1 |
 | [codegen-crash-fixes.md](codegen-crash-fixes.md) | Record | Katamari's code-generation crashes (a function never found, a function table read as a jump table, a split function, a vcall thunk, a DLC level) and the scans after them |
 
 ## Elsewhere

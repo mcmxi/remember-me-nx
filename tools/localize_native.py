@@ -763,7 +763,6 @@ class Hooks:
         # flush_mode_flow.py) still read the file, as before port 74. (Neither Katamari nor rr6-nx has one.)
         tomls = [os.path.join(APP, 'config', 'renut_hooks.toml'),
                  os.path.join(APP, 'renut_config.toml'),
-                 os.path.join(APP, 'asurawrath_manifest.toml'),
                  os.path.join(APP, 'renut_manifest.toml')]
         paths = [(p, True) for p in tomls if os.path.isfile(p)]
         for root in roots:

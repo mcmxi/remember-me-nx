@@ -316,7 +316,7 @@ def keep_unchanged_times(gen):
     kept = 0
     # The inputs of the generator's build step besides the manifest (codegen.d, and the generator itself).
     inputs = [os.path.join(APP, 'renut_config.toml'), os.path.join(APP, 'assets', 'default.xex'),
-              os.path.join(APP, 'config', 'asurawrath_funcs.toml'), os.path.join(APP, 'config', 'renut_funcs.toml'),
+              os.path.join(APP, 'config', 'remember_me_funcs.toml'), os.path.join(APP, 'config', 'renut_funcs.toml'),
               os.path.join(APP, 'config', 'renut_hooks.toml'),
               os.path.join(os.environ.get('REXSDK_DIR', os.path.join(ROOT, 'sdk')), 'out', 'win-amd64', 'rexglue.exe')]
     floor = max([os.stat(p).st_mtime_ns for p in inputs if os.path.isfile(p)] or [0])
@@ -344,8 +344,8 @@ def keep_unchanged_times(gen):
     # The generator also writes its manifest again on every run (the sdk_version stamp, the same text). It is an input
     # of its own build step (codegen.d): a manifest newer than the outputs kept above made every build run the
     # generator again. It gets a time a second before the oldest output (it was read before any of them was written).
-    asura_manifest = os.path.join(APP, 'asurawrath_manifest.toml')
-    manifest = asura_manifest if os.path.isfile(asura_manifest) else os.path.join(APP, 'renut_manifest.toml')
+    # remember-me-nx (2026-12-14): only our manifest (asura-nx's leftover asurawrath_manifest.toml was preferred here).
+    manifest = os.path.join(APP, 'renut_manifest.toml')
     if new and os.path.isfile(manifest):
         oldest = min(os.stat(os.path.join(gen, rel)).st_mtime_ns for rel in new)
         if os.stat(manifest).st_mtime_ns > oldest:

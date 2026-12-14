@@ -9,7 +9,7 @@ namespace banjo::harvest { void Fotograma(); }  // native/banjo_shader_harvest.c
 namespace banjo::renderdoc { void GameFrame(); }  // me/banjo_renderdoc.cpp (banjo_renderdoc_game_s)
 
 // katamari-nx (2026-10-30): appMainTickPreDraw / appMainDraw are N&B's named functions; Beautiful Katamari has no such
-// names (its frame boundary is the Swap, docs/katamari-notes.md). Kept for reference, not built.
+// names (its frame boundary is the Swap, docs/base-port-notes.md). Kept for reference, not built.
 #if KATAMARI_BANJO_ADDRESS_HOOKS
 //CPU Time
 REX_EXTERN(__imp__appMainTickPreDraw);

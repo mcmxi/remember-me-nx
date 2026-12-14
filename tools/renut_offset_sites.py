@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """katamari-nx (2026-10-30): lists the literals in Renut's sources that may be N&B (title update 3) device offsets above
-the part of the device XDK 2.0.5632 lays out the same (>= 10944 bytes: docs/katamari-notes.md, "The device layout"),
-for tools/renut_device_offsets_katamari.py. Decimal 10944-24191 and hex 0x2AC0-0x5E7F, in code (not comments).
+the part of the device XDK 2.0.5632 lays out the same (>= 10944 bytes: docs/base-port-notes.md, "The device layout"),
+for tools/renut_device_offsets_base.py. Decimal 10944-24191 and hex 0x2AC0-0x5E7F, in code (not comments).
 
   python tools/renut_offset_sites.py [--out out/renut_map/offset_sites.txt]
 """

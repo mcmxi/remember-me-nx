@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find the guest setjmp / longjmp by shape (katamari-notes.md:78, asura-nx): setjmp stores f14-f31 and r13-r31
+"""Find the guest setjmp / longjmp by shape (base-port-notes.md:78, asura-nx): setjmp stores f14-f31 and r13-r31
 into the buffer at r3, longjmp loads them back from it. Lists both and every direct caller.
     python tools/find_setjmp.py [app/generated]"""
 import glob

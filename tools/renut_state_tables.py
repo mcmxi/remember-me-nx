@@ -82,7 +82,7 @@ def main():
     ap.add_argument('--image', required=True)
     ap.add_argument('--out', default=None)
     # renut-ultimate (port 69, 2026-11-10, blur-nx): another reference than N&B's title update 3, such as the base's own
-    # (Katamari: --ref-render 82AD8E48 --ref-sampler 82AD9308, docs/katamari-notes.md); the same counts.
+    # (Katamari: --ref-render 82AD8E48 --ref-sampler 82AD9308, docs/base-port-notes.md); the same counts.
     ap.add_argument('--ref-render', type=lambda v: int(v, 16), default=NB_RENDER)
     ap.add_argument('--ref-sampler', type=lambda v: int(v, 16), default=NB_SAMPLER)
     a = ap.parse_args()

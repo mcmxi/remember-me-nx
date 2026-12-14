@@ -192,7 +192,7 @@ endif()
 
 # katamari-nx (2026-10-30): banjo-nx's app without the files written for N&B's addresses (its cheats and mid-asm
 # hooks, title update and DLC, the D3D hook layer of banjo-nx's PM4 renderer, its XAudio and hand-written natives, the
-# shader harvest): src/katamari_keys.cpp defines the keys of those files that the kept ones still read.
+# shader harvest): src/ue3_keys.cpp defines the keys of those files that the kept ones still read.
 # renut-ultimate (2026-11-20, port 193): the game's name in the build stamp (src/build_stamp.cpp) and the NRO's title. A
 # port sets its own here.
 set(RENUT_GAME_NAME "Remember Me")
@@ -230,7 +230,7 @@ set(RENUT_SOURCES
     # blur-nx (2026-11-11, port 90): timings of a few processor forms at boot (blur_microbench, off).
     src/cpu/blur_microbench.cpp
     # Asura's Wrath stubs and keys (replaces Katamari/Banjo-specific hot guest copies)
-    src/asura_keys.cpp
+    src/ue3_keys.cpp
     src/cpu/rm_diag_copy.cpp
     src/cpu/rm_test_play.cpp
     src/profiler/banjo_pc_profiler.cpp
@@ -925,15 +925,15 @@ if(REXGLUE_PLATFORM_SWITCH)
     # Built-in config: KATAMARI_BUILTIN_CONFIG=OFF reads the full renut.toml.
     option(KATAMARI_BUILTIN_CONFIG "Switch: the fixed settings compiled in, the player's options in katamari.toml" OFF)
     if(KATAMARI_BUILTIN_CONFIG)
-        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/katamari_switch_defaults.toml" KATAMARI_BUILTIN_TEXT)
-        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/katamari_switch.toml" KATAMARI_PLAYER_TEXT)
-        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/katamari_builtin_config.h.in"
-                       "${CMAKE_CURRENT_BINARY_DIR}/builtin_config/katamari_builtin_config.h" @ONLY)
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/remember_me_switch_defaults.toml" KATAMARI_BUILTIN_TEXT)
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/remember_me_switch.toml" KATAMARI_PLAYER_TEXT)
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/builtin_config.h.in"
+                       "${CMAKE_CURRENT_BINARY_DIR}/builtin_config/builtin_config.h" @ONLY)
         target_include_directories(renut PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/builtin_config")
         target_compile_definitions(renut PRIVATE KATAMARI_BUILTIN_CONFIG=1)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-                     "${CMAKE_CURRENT_SOURCE_DIR}/katamari_switch_defaults.toml"
-                     "${CMAKE_CURRENT_SOURCE_DIR}/katamari_switch.toml")
+                     "${CMAKE_CURRENT_SOURCE_DIR}/remember_me_switch_defaults.toml"
+                     "${CMAKE_CURRENT_SOURCE_DIR}/remember_me_switch.toml")
     endif()
     set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
     if(NOT EXISTS "${RENUT_ICON}")

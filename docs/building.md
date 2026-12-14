@@ -51,7 +51,7 @@ exists at configure time. `tools/build_pc.bat` generates first when `generated/r
 
 ```bash
 python tools/renut_shader_dump.py --image out/renut_image.bin --out out/renut_shader_dump
-python tools/katamari_files.py --image out/renut_image.bin --game <game folder> --shaders out/katamari_file_shaders --known out/renut_shader_dump
+python tools/game_files.py --image out/renut_image.bin --game <game folder> --shaders out/katamari_file_shaders --known out/renut_shader_dump
 ```
 
 The first takes the 111 containers stored in `default.xex`, the second finds the 84 in the models of `d02.dat`-`d05.dat`
@@ -150,7 +150,7 @@ exception_handler_switch.cpp and fiber_switch.cpp (top-level asm naming C symbol
 see). A new SDK file with either needs the same (`_banjo_sdk_no_lto` in app/CMakeLists.txt), or the LTO
 link fails. Their counts need an instrumented run of this build: the profile in `pgo/` has none.
 
-The fixed settings are `app/katamari_switch_defaults.toml`, compiled in; the player's are `app/katamari_switch.toml`,
+The fixed settings are `app/remember_me_switch_defaults.toml`, compiled in; the player's are `app/remember_me_switch.toml`,
 written next to the NRO as `katamari.toml` when it is missing. A key added to `katamari.toml` overrides a fixed one (the
 test runs use that: `tools/run_ryujinx.ps1 -Toml <file>`).
 
@@ -168,7 +168,7 @@ The older page, [katamari-nx-installer](https://github.com/ChanseyIsTheBest/kata
 browser. For a new release:
 
 ```bash
-python tools/katamari_shader_files.py --image out/renut_image.bin --game <game folder> --wanted out/renut_shader_dump --out out/katamari_shader_files.json
+python tools/shader_files.py --image out/renut_image.bin --game <game folder> --wanted out/renut_shader_dump --out out/shader_files.json
 ```
 
 then its `test/release_node.mjs` (its README). `wasm/renut_hlsl` must be rebuilt after a change to the translator

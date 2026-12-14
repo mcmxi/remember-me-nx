@@ -9,7 +9,7 @@ game layer (see the repository's README, "Starting a port from it", and
 | `renut_manifest.toml` | The code generator's config for the game |
 | `src/renut_engine/gpu` | Renut, reNut's Direct3D-level renderer, on plume's Vulkan (PC) and deko3d (Switch) back ends |
 | `src/cpu` | The machine copies' hooks and guard, the hand-written natives, the generated-code self-checks |
-| `src/katamari_*`, `katamari_switch*.toml` | Beautiful Katamari's own keys, fixes and settings (the parts a new port replaces) |
+| `src/ue3_keys.cpp`, `remember_me_switch*.toml` | The game-specific keys (started from asura-nx's) and the built-in settings |
 | `thirdparty/reblue-XenosRecomp` | The Xenos shader translator (Renut's fork, with this base's changes) |
 | `thirdparty/plume` | plume, the render back ends |
 | `generated/` | The code generated from your own copy of the game (never committed) |

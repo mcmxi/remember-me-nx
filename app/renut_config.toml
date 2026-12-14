@@ -2,7 +2,7 @@
 # elide_lr_stores as asura-nx's renut_config.toml:26-28. No guest setjmp / longjmp in this game (tools/find_setjmp.py:
 # no function saves or loads all of r14-r31 / f14-f31; no ppc_setjmp site), so Alice's console glitch does not apply.
 includes = [
-  "config/asurawrath_funcs.toml",
+  "config/remember_me_funcs.toml",
   "config/renut_hooks.toml",
   "overrides.toml",
 ]
@@ -30,11 +30,11 @@ fp_moves_modeless = true
 vmx_expte_range = true
 
 non_volatile_as_local = true
-non_volatile_as_local_keep = ["v64-v127", "v29"]  # v29: sub_82DF2A10 reads it before writing it (as katamari-notes.md:343, v69 / v72)
+non_volatile_as_local_keep = ["v64-v127", "v29"]  # v29: sub_82DF2A10 reads it before writing it (as base-port-notes.md:343, v69 / v72)
 elide_lr_stores = true
 
 # Register diet stage 2 (gate 7, 2026-12-09): non_argument_as_local as asura-nx renut_config.toml:28-29, keep list made the
-# Katamari way (katamari-notes.md:347-351): tools/non_argument_audit.py on code generated WITHOUT the option -> ENTRY 281
+# Katamari way (base-port-notes.md:347-351): tools/non_argument_audit.py on code generated WITHOUT the option -> ENTRY 281
 # (218 __save*/__rest* helpers, kept by name in the generator), RET 3, HANDOVER 0; tools/diet_keep_list.py wrote the list.
 non_argument_as_local = true
 # 63 ENTRY and 6 RET functions (tools/diet_keep_list.py, from tools/non_argument_audit.py).

@@ -56,7 +56,7 @@ if ($Dlc) {
 if ($FourCore) {
     $npdm = Join-Path $out "COPY_TO_SD_ROOT\atmosphere\contents\05D6EA1333487100\exefs"
     New-Item -ItemType Directory -Force $npdm | Out-Null
-    Copy-Item (Join-Path $root "tools\forwarder\katamari_main.npdm") (Join-Path $npdm "main.npdm")
+    Copy-Item (Join-Path $root "tools\forwarder\forwarder_main.npdm") (Join-Path $npdm "main.npdm")
 }
 if (Test-Path $elf) { Copy-Item $elf (Join-Path $out "katamari-nx.elf") }
 Copy-Item (Join-Path $root "dist\switch\README.txt") $out

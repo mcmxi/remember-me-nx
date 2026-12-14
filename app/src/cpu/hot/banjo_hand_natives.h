@@ -800,7 +800,7 @@ template <class S>
 
 // ---------------------------------------------------------------------------------------------------------------------
 // katamari-nx (2026-10-30): Beautiful Katamari's hand-written natives. Chosen from the PC sampling profile of title,
-// menus, intro and the first gameplay (docs/katamari-notes.md, "Hot functions"): the hottest guest functions that are
+// menus, intro and the first gameplay (docs/base-port-notes.md, "Hot functions"): the hottest guest functions that are
 // pure data transforms, whose result can be written exactly from what the generated code does. The tree walkers of
 // ranks 3-5 (virtual calls, a scene graph) are left to the localized copies (localized.txt).
 //
@@ -1035,7 +1035,7 @@ template <class S>
 
 // ---------------------------------------------------------------------------------------------------------------------
 // katamari-nx (2026-10-30 evening): five more, chosen from the Ryujinx (ARM) profile of the package rc1
-// (docs/katamari-notes.md, "Hot functions on ARM").
+// (docs/base-port-notes.md, "Hot functions on ARM").
 
 // sub_827E6F50 - Beautiful Katamari's XDK C runtime memcpy. Another XDK build than N&B's sub_82C111C0 (the block loops
 // are scheduled differently), with the same contract, read from its 278 instructions: `std r3,-8(r1)` first and
@@ -1828,7 +1828,7 @@ namespace banjo::hand {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // katamari-nx (2026-11-01, the user's request after the rc9 console run: "optimise these two sub_82277E70 and
-// sub_822683D0 by hand"). docs/katamari-notes.md, "rc10".
+// sub_822683D0 by hand"). docs/base-port-notes.md, "rc10".
 
 // sub_82277E70 - an object's world transform (25 % of the main thread in the rc9 run's slowest stage, the M71_KDXSE
 // one, where the main thread set the frame rate). After two real calls (sub_822889D8, sub_82275268: both make

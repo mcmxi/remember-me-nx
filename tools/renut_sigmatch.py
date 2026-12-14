@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """katamari-nx (2026-10-30): matches Renut's hooked Direct3D functions (written at N&B's addresses, banjo-nx title
-update 3) to Beautiful Katamari's functions by their field signature, for the hook map (docs/katamari-notes.md,
+update 3) to Beautiful Katamari's functions by their field signature, for the hook map (docs/base-port-notes.md,
 "Renut's renderer at Katamari's addresses"). The method of feedingfrenzy2-nx and zuma-nx (their scripts were one-offs,
 only the outputs are kept there): a function's signature is what does not depend on register allocation or
 scheduling:

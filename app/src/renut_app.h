@@ -30,7 +30,7 @@
 #endif
 #include "cpu/banjo_enhancements.h"
 #if defined(KATAMARI_BUILTIN_CONFIG)
-#include "katamari_builtin_config.h"
+#include "builtin_config.h"
 #endif
 namespace katamari::stage_diag {
 void Start();

@@ -60,7 +60,7 @@ Read first, in this order
 1. <BASE_DIR>\README.md and docs\building.md (the build, the code generation, PGO), then docs\ultimate-fixes.md (one row
    per fix the base took from another port, with how it was tested) and docs\off-by-default.md (what is off and why: the
    keys that fix one game's picture and break another's, the forms that are not exact, the console's measurements).
-2. <BASE_DIR>\docs\katamari-notes.md and docs\codegen-crash-fixes.md: the example port's findings and the generator's
+2. <BASE_DIR>\docs\base-port-notes.md and docs\codegen-crash-fixes.md: the example port's findings and the generator's
    known crashes. docs\xdk-notes.md for the XDK.
 3. <BASE_DIR>\docs\optimising-functions.md and docs\hand-and-machine-optimising-guide.md, all of both: the hot-function
    method. Their numbers are other games'; their rules and tools apply to this port. Then docs\sasrt-batch-cc2.md (the
@@ -82,7 +82,7 @@ The work, in order
    post-codegen passes). Take out what belongs to Katamari first: its function addresses and hooks
    (app/src/katamari_keys.cpp and the hook files), app/src/cpu/hot's lists, hand.txt and natives,
    app/indirect_promotions.txt, pgo/ and pgo-inplace/, its icon, its tomls and their generator
-   (tools/make_katamari_tomls.py, app/katamari_switch*.toml, dist/switch/katamari-nx) and its DLC pack list (stale
+   (tools/make_tomls.py, app/remember_me_switch*.toml, dist/switch/katamari-nx) and its DLC pack list (stale
    addresses also block copies: see "Stale mentions" in optimising-functions.md). Run code generation for <GAME>
    (tools/codegen.ps1, then python tools/post_codegen.py in full), and get it booting to gameplay on the PC with Renut's
    renderer (the Vulkan back end). Fix what stops it (imports, kernel calls, file system, input). Record every
@@ -294,6 +294,6 @@ of the `tools/rdc_*.py` scripts inside qrenderdoc and prints its report; each sc
 | `rdc_save.py`, `rdc_pick.py`, `rdc_mips.py`, `rdc_channel.py` | Textures saved as PNG, pixel values, every mip level's range, one channel |
 | `rdc_buffer.py`, `rdc_mesh.py` | Buffer contents; a draw's vertices |
 
-A worked example: [katamari-notes.md](katamari-notes.md), "The depth-of-field blur: found with RenderDoc and fixed"
+A worked example: [base-port-notes.md](base-port-notes.md), "The depth-of-field blur: found with RenderDoc and fixed"
 (a multisampled depth fetch the emulator replaced with 0, found from the capture's bindings and the emulator's log).
 renut-nx's `docs/deko3d-renderer.md` section 12 has more.

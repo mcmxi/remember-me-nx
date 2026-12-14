@@ -92,7 +92,7 @@ Read first, in this order
    (the faster forms that are not exact: the second half of this work), sections 3-6.
 3. <BASE_DIR>\docs\porting-a-360-game-prompt.md: the base's order of work for a new port. Its steps for the CG-13
    census, the calling-convention census, the three keys decided from the log and the stereo check apply here.
-4. <BASE_DIR>\docs\katamari-notes.md (what the base changed for its example game, Beautiful Katamari, at XDK 2.0.5632),
+4. <BASE_DIR>\docs\base-port-notes.md (what the base changed for its example game, Beautiful Katamari, at XDK 2.0.5632),
    docs\xdk-notes.md (Renut at other XDKs: find the nearest to <XDK>) and docs\codegen-crash-fixes.md.
 5. <BASE_DIR>\docs\optimising-functions.md and docs\hand-and-machine-optimising-guide.md, then docs\sasrt-batch-cc2.md
    (the machine copies' register liveness, and the calling-convention traps).
@@ -117,7 +117,7 @@ The work, in order
         behind with the reason.
    - The original project's work since the point the base last took anything from it: each piece sorted the same way.
    - The base's Katamari layer, which goes: app\src\katamari_keys.cpp and its hooks, the Katamari lists and natives,
-     pgo\ and pgo-inplace\, its tomls and tools\make_katamari_tomls.py, dist\switch\katamari-nx, its DLC pack list, its
+     pgo\ and pgo-inplace\, its tomls and tools\make_tomls.py, dist\switch\katamari-nx, its DLC pack list, its
      shader file records.
    Record the base commit the branch starts from (docs\ultimate-sync.md): later base ports come in with
    tools\ult_port_sync.py --range <that commit>..<base commit>.
