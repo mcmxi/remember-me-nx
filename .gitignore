@@ -63,3 +63,7 @@ output/
 scratch/
 temp/
 **/.gradle/
+
+# 2026-12-14: the NRO icon is the game's key art (Steam store image): local only, never in the public repo.
+app/icon.jpg
+app/icon.png

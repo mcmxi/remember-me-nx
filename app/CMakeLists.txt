@@ -935,7 +935,12 @@ if(REXGLUE_PLATFORM_SWITCH)
                      "${CMAKE_CURRENT_SOURCE_DIR}/remember_me_switch_defaults.toml"
                      "${CMAKE_CURRENT_SOURCE_DIR}/remember_me_switch.toml")
     endif()
-    set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
+    # 2026-12-14: app/icon.jpg first (256x256 JPEG, the form hbmenu and Sphaira's forwarder read; not in git: the
+    # game's own key art, see .gitignore), then icon.png, then the old fallback.
+    set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.jpg")
+    if(NOT EXISTS "${RENUT_ICON}")
+        set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/icon.png")
+    endif()
     if(NOT EXISTS "${RENUT_ICON}")
         set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/katamari_icon.jpg")
     endif()
