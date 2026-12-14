@@ -68,7 +68,11 @@ Folder `/switch/remember-me-nx/`:
 ## Resolution: 720p (default) or 540p
 
 The game renders at **720p (1280x720)** by default. **540p (960x540)** is an option for handheld mode: faster, a bit softer.
-To turn it on, open `remember_me_nx.toml` on the SD card and remove the `#` at the start of these two lines:
+
+**In the game:** open the settings menu with **Plus + Minus**, set the handheld resolution to 540p and close the menu. It
+takes effect when the menu closes and is saved in `remember_me_nx.toml`.
+
+**Or in the file:** open `remember_me_nx.toml` on the SD card and remove the `#` at the start of these two lines:
 
 ```toml
 # banjo_renut_smaa_after_ps = ""
@@ -88,8 +92,8 @@ Put the `#` back (or delete the two lines) for 720p again.
   Episode 1 about 19 -> 23 fps. The whole frame is 540p, HUD and menus included (softer text, still readable).
 - 540p uses its own shader variants, so expect more shader-compile stutter the first time you play at 540p.
 - Docked mode has its own setting, `banjo_renut_render_height_docked` (default 720). Docked 540p has not been tested.
-- The in-game settings menu (Plus + Minus) also lists 480p / 540p / 720p, but it only changes the second line. Without
-  the first one this game probably stays at 720p (not tested): use the toml lines above.
+- The menu also offers 480p (853x480): not tested in this game.
+- Builds from before 2026-12-14 need the file method: their menu setting alone fell back to 720p.
 
 ---
 

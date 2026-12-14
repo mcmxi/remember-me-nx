@@ -299,7 +299,14 @@ REXCVAR_DEFINE_INT32(banjo_renut_smaa_quality, 1, "Banjo/Enhancements",
 REXCVAR_DEFINE_DOUBLE(banjo_renut_smaa_threshold, 0.1, "Banjo/Enhancements",
                       "banjo_renut_smaa's luma edge threshold (SMAA's presets: 0.15 low, 0.1 medium and high, 0.05 "
                       "ultra): lower finds more edges (and softens more texture detail)");
-REXCVAR_DEFINE_STRING(banjo_renut_smaa_after_ps, "0848D159B1BB3BD6,34027F363068B89E,34C04860F00B79B2,38946B3533B63398,3E71AAA08AC3C717,42B6F780290DC5C5,49C008178EE85975,51366ADBE9A97C99,539D75E86A7F6CDA,53E801CF0AD5B39E,55FD5DCCDDD3CC93,63D1F81A0D27F8BD,6E59DFC95475F687,73CD92C9B5BA87D8,7D96B8A89AC94483,A0BBA32AE2106967,AA1DD081D94BB838,B170E73C2CDE8447,D7705C9BEC1F731C,D9D0E0EA8C6ED924,F5C5909F265F1675,F71ACAB87A02A6EB,FBD82ABC4BC9123D,FD5B9B9072BB01BD", "Banjo/Enhancements",
+// remember-me-nx (2026-12-14): empty here. The base's list was Asura's composite shaders, which this game never draws
+// (SMAA "0 frames" in every log), so after a few frames the 3D image went back to the display's height
+// (surfaces.cpp, has_composite_ps) and the game menu's 480p / 540p did nothing. Empty: the whole frame at the chosen
+// height, HUD included, as the tested 540p setting (console run g7_res540). At the default heights (render height =
+// display height) nothing changes. Our own composite (AE4B2DE438AAE77B) gives a black 3D image in gameplay
+// (g7_res540hud), so it is not listed. Gears-NX sets its own list the same way (gears_switch_defaults.toml:283-286).
+// The base's (Asura's) list, kept for reference: "0848D159B1BB3BD6,34027F363068B89E,34C04860F00B79B2,38946B3533B63398,3E71AAA08AC3C717,42B6F780290DC5C5,49C008178EE85975,51366ADBE9A97C99,539D75E86A7F6CDA,53E801CF0AD5B39E,55FD5DCCDDD3CC93,63D1F81A0D27F8BD,6E59DFC95475F687,73CD92C9B5BA87D8,7D96B8A89AC94483,A0BBA32AE2106967,AA1DD081D94BB838,B170E73C2CDE8447,D7705C9BEC1F731C,D9D0E0EA8C6ED924,F5C5909F265F1675,F71ACAB87A02A6EB,FBD82ABC4BC9123D,FD5B9B9072BB01BD"
+REXCVAR_DEFINE_STRING(banjo_renut_smaa_after_ps, "", "Banjo/Enhancements",
                       "banjo_renut_smaa: pixel shaders (16-digit hex hashes, comma separated) whose draw is the frame's "
                       "final composite; SMAA runs on its target right after it, once a frame. Asura's Wrath: UE3 UberPostProcess "
                       "final composite shaders before HUD");
