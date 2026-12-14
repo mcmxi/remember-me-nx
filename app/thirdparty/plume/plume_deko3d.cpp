@@ -326,6 +326,7 @@ static constexpr uint32_t GuardBytes = 64u << 10;
 static constexpr uint8_t GuardByte = 0xA5;
 
 Deko3DOptions g_deko3dOptions;
+bool g_deko3dCounts = true;  // banjo-nx (2026-11-20): see plume_deko3d.h
 // sasrt-nx (2026-11-11, port 82; its GPU list's row 2; UNTESTED):
 // preciseStencilWrite's count.
 std::atomic<uint64_t> g_deko3dPreciseStencilSaved{0};

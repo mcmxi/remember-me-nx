@@ -89,6 +89,9 @@ struct Latched {
   bool small_captures = false;
   bool delta_masks = false;
   bool delta_prefetch = false;  // bangaio-nx (2026-10-29, v6)
+  // banjo-nx (2026-11-20, render-thread batch #4): the 10 s report's per-draw counts (logs on): off with log_level
+  // "off", the release's default, where nothing reads them.
+  bool counts = true;
 };
 extern Latched g_latched;
 extern std::atomic<bool> g_latched_ready;
@@ -170,9 +173,13 @@ extern std::atomic<uint64_t> g_shared_reused, g_shared_uploaded;
 // A/B halves' draws a frame and render-thread microseconds a draw.
 extern uint64_t g_ab_draws;
 [[gnu::always_inline]] inline void CountSharedConstants(bool reused) {
+  // The A/B halves' draw count (a plain add) is kept with the counts off too (the base, port 244): a measured run's
+  // in-run A/B keeps its draws a frame and microseconds a draw.
+  ++g_ab_draws;
+  if (!Latch().counts)  // banjo-nx (2026-11-20, batch #4)
+    return;
   std::atomic<uint64_t> &c = reused ? g_shared_reused : g_shared_uploaded;
   c.store(c.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
-  ++g_ab_draws;
 }
 
 // banjo_renut_exact_streams (package 27): Renut keeps converted copies of vertex streams and index ranges whose guest
@@ -265,18 +272,32 @@ void CountDepthOnly();
 // banjo_gpu_depth_words_view under Renut's renderer (package 28): textures over a depth resolve's memory sample its
 // words texture through a view instead of a copy (WordsViewSlot in render/textures.cpp). In-run A/B target 13. Counted:
 // binds of such a texture through the view or with the copy path.
+// banjo-nx (2026-11-20, render-thread batch #31): inline (a call into this file at ~1 draw in 1 in Showdown Town, from
+// every texture path's memo answers) and skipped with log_level "off" (the 10 s line is all that reads it).
+extern std::atomic<uint64_t> g_words_viewed, g_words_copied;
 [[gnu::always_inline]] inline bool DepthWordsViewOn() { return Latch().depth_words_view && g_ab_off.load(std::memory_order_relaxed) != 13; }
 // banjo_renut_record_worker's half of the in-run A/B (target 14), read when a command list is opened.
 bool RecordWorkerAbOn();
-void CountDepthWords(bool viewed);
+[[gnu::always_inline]] inline void CountDepthWords(bool viewed) {
+  if (!Latch().counts)
+    return;
+  std::atomic<uint64_t> &c = viewed ? g_words_viewed : g_words_copied;
+  c.store(c.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+}
 // vivapinata-nx (2026-11-12, vivapinata_depth_resolve_skip_unread, A/B 156; port 115): left out (0), drawn late from an
 // unchanged source (1), drawn late from newer content or not at all (2).
 bool DepthResolveSkipUnreadOn();
 void CountDepthResolveSkip(int what);
 // banjo_deko3d_draw_resolves (2026-10-18): colour resolves drawn instead of copied on deko3d.
 [[gnu::always_inline]] inline bool DrawResolvesOn() { return Latch().draw_resolves; }
-// 2026-10-18, a census: binds of a depth resolve's float (R32F) target, not its words.
-void CountDepthFloatSampled();
+// 2026-10-18, a census: binds of a depth resolve's float (R32F) target, not its words. banjo-nx (2026-11-20, batch #31):
+// inline and skipped with log_level "off", as CountDepthWords (1.0 million calls a 10 s in the city: a draw's).
+extern std::atomic<uint64_t> g_depth_float_sampled;
+[[gnu::always_inline]] inline void CountDepthFloatSampled() {
+  if (!Latch().counts)
+    return;
+  g_depth_float_sampled.store(g_depth_float_sampled.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+}
 // banjo_deko3d_depth_compression / banjo_deko3d_zcull (2026-10-18): read before the deko3d device is made.
 bool Deko3DDepthCompressionOn();
 bool Deko3DZcullOn();
@@ -451,6 +472,8 @@ void CountKickSubmit(int what);
 // sasrt-nx (2026-11-09, RT4; port 54): inline, as CountSharedConstants.
 extern std::atomic<uint64_t> g_pushed[4];
 [[gnu::always_inline]] inline void CountPushedConstants(uint64_t bytes, int what) {
+  if (!Latch().counts)  // banjo-nx (2026-11-20, batch #4)
+    return;
   g_pushed[what].store(g_pushed[what].load(std::memory_order_relaxed) + bytes, std::memory_order_relaxed);
 }
 // banjo-nx (2026-10-19, render-thread proposal 23): upload ring bytes cleaned at the submits.
