@@ -21,10 +21,10 @@ Xbox 360 GPU.
 
 | | |
 |---|---|
-| Playable | Episode 1, from the start through the Metro area, tested on a console (handheld) and in Ryujinx |
+| Playable | almost the whole game: every episode (0 to 8) starts and plays (Ryujinx runs of each episode from the save in [`saves/`](saves/README.md); Episode 1 also on a console) |
 | Speed | about 30 fps on average in Episode 1, with drops to about 14 fps in the heaviest moments (1 % lows) |
 | Clocks used for those numbers | overclocked: CPU 1785 MHz, GPU 921.6 MHz. At stock clocks it is slower |
-| Known problems | occasional audio crackle (about 0.2 % of audio blocks late); later episodes not tested yet |
+| Known problems | occasional audio crackle (about 0.2 % of audio blocks late); not every episode played to the end yet |
 | Releases | none yet: build from source |
 
 Work in progress, in the order planned: real occlusion queries (in; results still arrive late, being fixed), the audio
@@ -61,6 +61,35 @@ Folder `/switch/remember-me-nx/`:
 | `remember_me_nx.toml` | settings (start from `dist/switch/remember-me-nx/remember_me_nx.toml`) |
 | `game_root/` | the game's files from your copy |
 | `deko3d_shaders.bin` + `.idx` | precompiled shaders, made from your copy's shaders (optional; without them shaders are compiled while playing, which stutters) |
+| `remember_me_nx/` | saves. To test any episode, see [`saves/`](saves/README.md): a finished-game save with every episode unlocked |
+
+---
+
+## Resolution: 720p (default) or 540p
+
+The game renders at **720p (1280x720)** by default. **540p (960x540)** is an option for handheld mode: faster, a bit softer.
+To turn it on, open `remember_me_nx.toml` on the SD card and remove the `#` at the start of these two lines:
+
+```toml
+# banjo_renut_smaa_after_ps = ""
+# banjo_renut_render_height_handheld = 540
+```
+
+so they read:
+
+```toml
+banjo_renut_smaa_after_ps = ""
+banjo_renut_render_height_handheld = 540
+```
+
+Put the `#` back (or delete the two lines) for 720p again.
+
+- Tested on a console in handheld mode with the overclock (2026-12-08, before later speed-ups): menus about 29 -> 45 fps,
+  Episode 1 about 19 -> 23 fps. The whole frame is 540p, HUD and menus included (softer text, still readable).
+- 540p uses its own shader variants, so expect more shader-compile stutter the first time you play at 540p.
+- Docked mode has its own setting, `banjo_renut_render_height_docked` (default 720). Docked 540p has not been tested.
+- The in-game settings menu (Plus + Minus) also lists 480p / 540p / 720p, but it only changes the second line. Without
+  the first one this game probably stays at 720p (not tested): use the toml lines above.
 
 ---
 
