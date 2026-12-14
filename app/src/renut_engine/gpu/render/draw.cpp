@@ -761,7 +761,7 @@ void NoteSiblingClear(HostSurface &s, const plume::RenderRect &host_rect) {
 
 bool ResolveFromSiblingOn() {
   static const bool on = REXCVAR_GET(vivapinata_resolve_from_sibling);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 87;
+  return on && banjo::renut_gpu::g_ab_off_plain != 87;
 }
 // 'why': 0 copied from another destination, 1 not resolved (the destination
 // holds it), 2 no record, 3 the target written since (not only cleared), 4 a
@@ -824,7 +824,7 @@ static_assert(FieldsOfRange(d3d::kDeviceOffsetRenderTargets, 20) ==
 // off half of its in-run A/B (target 20).
 inline bool ChainReuseOn() {
   static const bool on = REXCVAR_GET(banjo_renut_chain_reuse);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 20;
+  return on && banjo::renut_gpu::g_ab_off_plain != 20;
 }
 
 // sasrt-nx's game-frame count (defined further down, where SasrtNoteExport uses
@@ -2055,7 +2055,7 @@ uint64_t g_ranges_forgotten = 0;
 
 inline bool SecondSightingOn() {
   static const bool on = REXCVAR_GET(banjo_renut_stream_second_sighting);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 71;
+  return on && banjo::renut_gpu::g_ab_off_plain != 71;
 }
 
 // The cache entry BindStreams reads a range through: null on its first sighting
@@ -4521,7 +4521,7 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
       REXCVAR_GET(banjo_renut_literals_resident);
   if (literals_resident && literals && last.literals != literals &&
       summary.literal_runs &&
-      banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 34) {
+      banjo::renut_gpu::g_ab_off_plain != 34) {
     const auto *lr = static_cast<const LiteralRuns *>(summary.literal_runs);
     bool resident = !lr->runs().empty();
     for (const LiteralRuns::Run &run : lr->runs()) {
@@ -5281,13 +5281,13 @@ const BindEffects *g_skip_fx = nullptr;
 // banjo-nx (2026-10-28, per-draw night): banjo_renut_point_fast_state (A/B 59).
 inline bool PointFastStateOn() {
   static const bool on = REXCVAR_GET(banjo_renut_point_fast_state);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 59;
+  return on && banjo::renut_gpu::g_ab_off_plain != 59;
 }
 // bangaio-nx (2026-10-29): banjo_renut_point_fast_draw (A/B 80 here; 69 in
 // bangaio-nx, katamari-nx's here).
 inline bool PointFastDrawOn() {
   static const bool on = REXCVAR_GET(banjo_renut_point_fast_draw);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 80;
+  return on && banjo::renut_gpu::g_ab_off_plain != 80;
 }
 // The point sprites' render state as point_sprite_gs reads it
 // (SharedConstants::point_state), from the tessellator packet:
@@ -5316,7 +5316,7 @@ inline void PointStateOf(const d3d::Device &dev, float point_state[4]) {
 // kept for measuring again.
 inline bool TextureSlotSkipOn() {
   static const bool on = REXCVAR_GET(banjo_renut_texture_slot_skip);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 53;
+  return on && banjo::renut_gpu::g_ab_off_plain != 53;
 }
 
 // banjo-nx (2026-10-27, Phase A): an object's answer for this draw: the same
@@ -5335,7 +5335,7 @@ inline bool TextureObjectHolds(TextureObject &o, const TextureFetch &fetch,
     o.checked_gen = g_texture_bind_gen;
   }
   if (o.frame != TextureFrameLocked()) {
-    if (banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) == 32 ||
+    if (banjo::renut_gpu::g_ab_off_plain == 32 ||
         !RefreshBindingLocked(va, fetch, o.fx))
       return false;
     o.frame = TextureFrameLocked();
@@ -5364,7 +5364,7 @@ inline void StoreTextureObject(TextureObject &o, const TextureFetch &fetch,
 // binding holds: the global count for one through depth words or a hand-over,
 // its page's and address's counts otherwise (textures.h TextureBindingEpoch).
 inline bool FineTextureEpochs() {
-  return banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 35;
+  return banjo::renut_gpu::g_ab_off_plain != 35;
 }
 inline uint64_t BindingEpoch(const BindEffects &fx, const TextureFetch &fetch,
                              u32 va) {
@@ -6092,7 +6092,7 @@ void FillTextures(const GuestDevice &device, u32 fetch_mask,
         SameBytes<24>(m.header, &header->Format) &&
         !(m.fx.handover_surface &&
           HandOverSourceIsDrawTarget(m.fx.handover_surface)) &&
-        banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 32 &&
+        banjo::renut_gpu::g_ab_off_plain != 32 &&
         RefreshBindingLocked(texture_va, fetch, m.fx)) {
       m.frame = TextureFrameLocked();
       for (HostTexture *t : m.fx.transition)
@@ -6431,7 +6431,7 @@ uint64_t g_quad_static_draws = 0; // the 10 s line's
 
 inline bool QuadIndicesOn() {
   static const bool on = REXCVAR_GET(banjo_renut_quad_indices);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 72;
+  return on && banjo::renut_gpu::g_ab_off_plain != 72;
 }
 
 // The render thread's (namespace scope, not function statics: no guard read at
@@ -8256,7 +8256,7 @@ bool WholeGeometryTry(const GuestDevice &device, const DrawCall &call,
   g_whole_why_last = kWhyKind;
   static const bool on = REXCVAR_GET(banjo_renut_whole_buffers);
   // A/B target 22 (banjo_renut_ab_targets) turns it off for a half.
-  if (!on || banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) == 22 ||
+  if (!on || banjo::renut_gpu::g_ab_off_plain == 22 ||
       !IsDeko3D() || call.tessellation || call.up_vertices || call.up_indices ||
       !call.count || call.primitive == kTriangleFan ||
       call.primitive == kQuadList || DrawSummaryOf(vs).skin_once) {
@@ -8332,7 +8332,7 @@ bool WholeGeometryTry(const GuestDevice &device, const DrawCall &call,
   const bool have_ib = recorded_ib || ib;
   // banjo-nx (2026-10-27, geometry objects): the buffers' objects' copies, when
   // they all answer (GeometryObjectsHit).
-  const int geo_ab = banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed);
+  const int geo_ab = banjo::renut_gpu::g_ab_off_plain;
   const bool geo = res && GeometryObjectsOn(geo_ab);
   if (geo && GeometryObjectsHit(call, vs, shader_strides, layout, layout_hash,
                                 base, exports_pending, *res, g, copies))
@@ -8379,7 +8379,7 @@ bool WholeGeometryTry(const GuestDevice &device, const DrawCall &call,
           ls.sbyte == sbyte && ls.vs == &vs &&
           ls.shader_strides == shader_strides &&
           !(stream == 0 && call.up_vertices) &&
-          banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 37) {
+          banjo::renut_gpu::g_ab_off_plain != 37) {
         src = ls.src;
       } else {
         src = GetStreamSource(device, call, vs, shader_strides, stream);
@@ -9061,7 +9061,7 @@ UploadAllocation UploadVertexFetchData(const GuestDevice &device,
   g_fetch_from_pool = false;
   if (shared && copy_count &&
       FetchCacheOn(
-          banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed))) {
+          banjo::renut_gpu::g_ab_off_plain)) {
     u32 offsets[32];
     uint64_t base = 0, chunk_bytes = 0;
     u8 *chunk_cpu = nullptr;
@@ -9641,7 +9641,7 @@ SasrtSpecWordsOf(const SharedConstants &sc, const ShaderCacheEntry *vs_entry,
     // half.
     static const bool round_on = REXCVAR_GET(vivapinata_shader_round);
     if (!round_on ||
-        banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) == 150)
+        banjo::renut_gpu::g_ab_off_plain == 150)
       s.w[7] |= 0x100u;
     // vivapinata-nx (2026-11-12, the shader round; A/B 151): [7] bit 9, the
     // pixel shader built with constant 976 = 0 (its early alpha test skipped,
@@ -9649,7 +9649,7 @@ SasrtSpecWordsOf(const SharedConstants &sc, const ShaderCacheEntry *vs_entry,
     // but in the A/B's off half.
     static const bool noearly_on = REXCVAR_GET(vivapinata_shader_noearly);
     if (noearly_on &&
-        banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 151)
+        banjo::renut_gpu::g_ab_off_plain != 151)
       s.w[7] |= 0x200u;
     // vivapinata-nx (2026-11-12, A/B 152): [7] bit 10, the pixel shader with
     // constant 977 = 1 (its alpha test moved up ahead of the colour arithmetic,
@@ -9657,7 +9657,7 @@ SasrtSpecWordsOf(const SharedConstants &sc, const ShaderCacheEntry *vs_entry,
     // on, but in the A/B's off half.
     static const bool earlykill_on = REXCVAR_GET(vivapinata_shader_earlykill);
     if (earlykill_on &&
-        banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 152)
+        banjo::renut_gpu::g_ab_off_plain != 152)
       s.w[7] |= 0x400u;
   }
   if (vs_entry && vs_entry->vertexFetchMemoryMask &&
@@ -9865,7 +9865,7 @@ PipelineKey MakeKey(const GuestDevice &device, const ShaderRecord *vs,
   // before).
   if (ps) {
     const int ab_off =
-        banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed);
+        banjo::renut_gpu::g_ab_off_plain;
     if (ab_off == 15 && banjo::renut_gpu::LightBranchOn())
       key.reserved |= 1u;
     else if (ab_off == 16 && banjo::renut_gpu::Gpr32On())
@@ -9875,7 +9875,7 @@ PipelineKey MakeKey(const GuestDevice &device, const ShaderRecord *vs,
   // half, for the vertex shaders it applies to only (the other pipelines stay
   // the same keys).
   if (vs && IsSkinOnceVs(vs->hash) && banjo::renut_gpu::SkinOnceOn() &&
-      banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) == 17)
+      banjo::renut_gpu::g_ab_off_plain == 17)
     key.reserved |= 4u;
   return key;
 }
@@ -11016,7 +11016,7 @@ bool FinishMemExportLocked(VideoState &s, const MemExportStream *streams,
   SlotExports &slot = g_exports[s.frame];
   ++g_memexport_draws;
   static const bool batched = REXCVAR_GET(banjo_renut_batched_readbacks);
-  if (batched && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) !=
+  if (batched && banjo::renut_gpu::g_ab_off_plain !=
                      24) { // A/B target 24
     for (u32 i = 0; i < count; ++i) {
       // halo3-nx (banjo_renut_export_in_place): a window written again is read
@@ -11335,7 +11335,7 @@ bool ConvertExportedStreamsLocked(VideoState &s, const GuestDevice &device,
   uint64_t total = 0;
   static const bool reuse_on = REXCVAR_GET(banjo_renut_convert_reuse);
   const bool reuse =
-      reuse_on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) !=
+      reuse_on && banjo::renut_gpu::g_ab_off_plain !=
                       23; // A/B target 23
   ConvertMemo &memo = g_convert_memo;
   // sasrt-nx (2026-11-08, sasrt_gpu_convert_memo_keep; the second GPU round):
@@ -11685,7 +11685,7 @@ bool ShadowCasterCulledLocked(const u8 *device_state, const DrawCall &call) {
   if (call.count > limit || call.tessellation || call.up_vertices ||
       call.up_indices)
     return false;
-  if (banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) == 44)
+  if (banjo::renut_gpu::g_ab_off_plain == 44)
     return false; // A/B 44's off half: every shadow drawn (the same session,
                   // culled and not, 30 s each)
   // Meshes only: triangle lists, fans and strips, quad lists (no points, lines
@@ -13307,7 +13307,7 @@ void InvalidateHostPacketsLocked() { ++g_packet_epoch; }
 uint64_t g_lazy_mips_deferred = 0, g_lazy_mips_made = 0; // the 10 s line's
 bool LazyResolveMipsOn() {
   static const bool on = REXCVAR_GET(banjo_renut_lazy_resolve_mips);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 66;
+  return on && banjo::renut_gpu::g_ab_off_plain != 66;
 }
 // banjo-nx (2026-10-28, banjo_renut_clear_repeat; from sa2-nx's
 // sa2_renut_clear_repeat, credit sa2-nx): ClearTargets. A/B 67's off half sends
@@ -13315,7 +13315,7 @@ bool LazyResolveMipsOn() {
 uint64_t g_clear_repeats = 0, g_clears_whole = 0; // the 10 s line's
 bool ClearRepeatOn() {
   static const bool on = REXCVAR_GET(banjo_renut_clear_repeat);
-  return on && banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 67;
+  return on && banjo::renut_gpu::g_ab_off_plain != 67;
 }
 // The levels the resolves since the last ones left, from level 0 as it is now:
 // the same as at those resolves (only resolves, each widening the region, wrote
@@ -13505,7 +13505,7 @@ bool FastExportReads(const GuestDevice &device, const DrawCall &call,
         REXCVAR_GET(banjo_renut_record_extents_verify);
     const DrawSlotExtents *const ext =
         g_draw_slot_extents &&
-                banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 43
+                banjo::renut_gpu::g_ab_off_plain != 43
             ? g_draw_slot_extents
             : nullptr;
     for (u32 bits = texture_mask; bits; bits &= bits - 1) {
@@ -13622,7 +13622,7 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call,
       f.fx; // banjo-nx (2026-10-28): banjo_renut_texture_slot_skip's array
   // banjo-nx (2026-10-27, render thread night): the A/B half read once (it
   // changes between frames, on this thread).
-  const int ab = banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed);
+  const int ab = banjo::renut_gpu::g_ab_off_plain;
   if (!cfg.on || !IsDeko3D() || ab == 25)
     return 0;
   if (AsuraDiagWantSlowPath()) [[unlikely]]
@@ -15061,7 +15061,7 @@ void StoreFastStateLocked(const DrawCall &call, ShaderRecord *vs,
   f.key_rs_epoch =
       0; // the next fast draw takes its key from the cache or makes it
   f.key_misc = call.primitive | u32(per_instance) << 8 | alpha_test_func << 9 |
-               u32(banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed))
+               u32(banjo::renut_gpu::g_ab_off_plain)
                    << 16;
   f.pipeline = pipeline;
   f.pipeline_lookups = PipelineLookupsLocked();
@@ -17086,7 +17086,7 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
   const bool reuse_verify = targets_verify;
   const ChainHint &hint = chain;
   const ShaderCacheEntry *const ps_entry = ps ? ps->entry : nullptr;
-  const int ab_off = banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed);
+  const int ab_off = banjo::renut_gpu::g_ab_off_plain;
   const uint64_t surface_epoch = SurfaceEpochLocked();
   bool reused = reuse_on && hint.seq && hint.seq == reuse.seq + 1 &&
                 !(hint.fields &
@@ -18393,7 +18393,7 @@ void DropReplacedRanges() {
       g_stream_cache_bytes >
       banjo::renut_gpu::StreamCacheMaxBytes(kStreamCacheMaxBytes);
   if (!over_limit && g_stream_cache_frame % kWholeReplacePeriod &&
-      banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 54)
+      banjo::renut_gpu::g_ab_off_plain != 54)
     return; // banjo-nx (2026-10-28): kWholeReplacePeriod (A/B 54: every frame,
             // as before)
   const auto ready = std::find_if(
@@ -18453,7 +18453,7 @@ void DropReplacedRanges() {
     // whole entry went (answers, mesh objects and the last pointers hold whole
     // entries alone).
     if (whole_gone ||
-        banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) == 60)
+        banjo::renut_gpu::g_ab_off_plain == 60)
       ClearWholeLast();
   }
   g_replaced_bytes += dropped;
@@ -18769,7 +18769,7 @@ void AdvanceStreamCacheFrameLocked() {
     g_stream_memo.Clear();
     g_index_memo.Clear();
     if (whole_gone ||
-        banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) ==
+        banjo::renut_gpu::g_ab_off_plain ==
             60) // banjo-nx (2026-10-28)
       ClearWholeLast();
   }
