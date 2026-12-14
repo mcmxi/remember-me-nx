@@ -20,6 +20,9 @@ import argparse
 import glob
 import os
 import re
+import functools
+
+import pcg_pool  # noqa: E402
 
 LVLX = re.compile(r'^(?P<ind>\s*)simde_mm_store_si128\(\(simde__m128i\*\)(?P<v>v\d+)\.u8, REX_SHUFFLE_TABLE\('
                   r'simde_mm_load_si128\(\(simde__m128i\*\)REX_RAW_ADDR\((?P<e>[\w.]+) & ~0xF\)\), '
@@ -81,37 +84,47 @@ def transform_function(lines):
     return lines, done, left
 
 
+def _file(path, a):
+    total = 0
+    left = 0
+    changed = 0
+    text = open(path, encoding='utf-8').read()
+    if 'tools/vec_lvlx_splat.py' in text:
+        return dict(total=0, left=0, changed=0)  # already done
+    lines = text.split('\n')
+    out = []
+    start = None
+    for k, l in enumerate(lines):
+        if start is None:
+            if l and not l[0].isspace() and l.rstrip().endswith('{') and not l.startswith('}'):
+                start = len(out)
+            out.append(l)
+        else:
+            out.append(l)
+            if l == '}':
+                body, n_done, n_left = transform_function(out[start:])
+                out[start:] = body
+                total += n_done
+                left += n_left
+                start = None
+    new = '\n'.join(out)
+    if new != text:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    return dict(total=total, left=left, changed=changed)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp)')
     ap.add_argument('--check', action='store_true', help='count only, write nothing')
     a = ap.parse_args()
     total = left = changed = 0
-    for path in sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp'))):
-        text = open(path, encoding='utf-8').read()
-        if 'tools/vec_lvlx_splat.py' in text:
-            continue  # already done
-        lines = text.split('\n')
-        out = []
-        start = None
-        for k, l in enumerate(lines):
-            if start is None:
-                if l and not l[0].isspace() and l.rstrip().endswith('{') and not l.startswith('}'):
-                    start = len(out)
-                out.append(l)
-            else:
-                out.append(l)
-                if l == '}':
-                    body, n_done, n_left = transform_function(out[start:])
-                    out[start:] = body
-                    total += n_done
-                    left += n_left
-                    start = None
-        new = '\n'.join(out)
-        if new != text:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    for r in pcg_pool.pmap(functools.partial(_file, a=a), sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp')))):
+        total += r['total']
+        left += r['left']
+        changed += r['changed']
     print('vec_lvlx_splat%s: %d lvlx + splat pairs as one 4-byte load (the straddling case kept); %d pairs left (the '
           'lvlx register may be read again); %d files' % (' (check only)' if a.check else '', total, left, changed))
 

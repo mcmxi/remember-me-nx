@@ -30,6 +30,9 @@ import argparse
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 FUNC = re.compile(r'^DEFINE_REX_FUNC\((\w+)\) \{$')
 
@@ -118,6 +121,87 @@ def order(reg):
     return (re.sub(r'\d', '', reg), int(re.sub(r'\D', '', reg) or 0))
 
 
+def _file(f, a, optout):
+    done = 0
+    already = 0
+    skipped = 0
+    registers = 0
+    read_only = 0
+    changed = 0
+    opted_out = 0
+    path = os.path.join(a.gen, f)
+    lines = open(path, encoding='utf-8').read().split('\n')
+    out = []
+    i = 0
+    touched = False
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        func = FUNC.match(line)
+        if not func:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j] != '}':
+            j += 1
+        body = lines[i + 1:j]
+        code = [l for l in body if not l.lstrip().startswith('//')]
+        text = '\n'.join(code)
+        i = j
+        if 'REX_LEAF_LOCAL(' in text:
+            already += 1
+            out.extend(body)
+            continue
+        if func.group(1) in optout:
+            opted_out += 1
+            out.extend(body)
+            continue
+        regs = sorted({m.group(1) for m in REG.finditer(text)}, key=order)
+        if not regs or CALL.search(text) or (not a.all_leaves and 'REX_LOOP_BARRIER()' not in text):
+            out.extend(body)
+            continue
+        if 'setjmp' in text or 'longjmp' in text or re.search(r'\bl_(?:r|f|v|cr)\d', text) or \
+                not any(l.strip() == 'REX_FUNC_PROLOGUE();' for l in code):
+            skipped += 1
+            out.extend(body)
+            continue
+        # Which registers can the function have changed? r and f: only through an assignment to a field.
+        stored = []
+        for r in regs:
+            if r[0] in 'rf' and r[1:].isdigit():
+                mentions = re.findall(r'\bctx\.' + r + r'\b(\.\w+)?(\s*(?:[-+*/|&^%]|<<|>>)?=(?!=))?', text)
+                if all(field and not assign for field, assign in mentions) and \
+                        not re.search(r'&\s*ctx\.' + r + r'\b', text):
+                    read_only += 1
+                    continue
+            stored.append(r)
+        sync = ''.join(' REX_LEAF_STORE(l_%s, %s);' % (r, r) for r in stored).strip()
+        new = []
+        for l in body:
+            if l.lstrip().startswith('//'):
+                new.append(l)
+                continue
+            l = REG.sub(lambda m: 'l_' + m.group(1), l)
+            if sync:
+                # Braces: the generated code also writes a return as the body of a one-line `if`.
+                l = RETURN.sub('{ ' + sync + ' return; }', l)
+            new.append(l)
+            if l.strip() == 'REX_FUNC_PROLOGUE();':
+                for r in regs:
+                    new.append('\tREX_LEAF_LOCAL(%s, l_%s, %s);' % (type_of(r), r, r))
+        if sync:
+            new.append('\t' + sync)  # falling off the end is a return too
+        out.extend(new)
+        done += 1
+        registers += len(regs)
+        touched = True
+    if touched:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    return dict(done=done, already=already, skipped=skipped, registers=registers, read_only=read_only, changed=changed, opted_out=opted_out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp and *_pch.h)')
@@ -131,77 +215,14 @@ def main():
     done = already = skipped = registers = read_only = changed = 0
     optout = read_optout('leaf')
     opted_out = 0
-    for f in files:
-        path = os.path.join(a.gen, f)
-        lines = open(path, encoding='utf-8').read().split('\n')
-        out = []
-        i = 0
-        touched = False
-        while i < len(lines):
-            line = lines[i]
-            out.append(line)
-            func = FUNC.match(line)
-            if not func:
-                i += 1
-                continue
-            j = i + 1
-            while j < len(lines) and lines[j] != '}':
-                j += 1
-            body = lines[i + 1:j]
-            code = [l for l in body if not l.lstrip().startswith('//')]
-            text = '\n'.join(code)
-            i = j
-            if 'REX_LEAF_LOCAL(' in text:
-                already += 1
-                out.extend(body)
-                continue
-            if func.group(1) in optout:
-                opted_out += 1
-                out.extend(body)
-                continue
-            regs = sorted({m.group(1) for m in REG.finditer(text)}, key=order)
-            if not regs or CALL.search(text) or (not a.all_leaves and 'REX_LOOP_BARRIER()' not in text):
-                out.extend(body)
-                continue
-            if 'setjmp' in text or 'longjmp' in text or re.search(r'\bl_(?:r|f|v|cr)\d', text) or \
-                    not any(l.strip() == 'REX_FUNC_PROLOGUE();' for l in code):
-                skipped += 1
-                out.extend(body)
-                continue
-            # Which registers can the function have changed? r and f: only through an assignment to a field.
-            stored = []
-            for r in regs:
-                if r[0] in 'rf' and r[1:].isdigit():
-                    mentions = re.findall(r'\bctx\.' + r + r'\b(\.\w+)?(\s*(?:[-+*/|&^%]|<<|>>)?=(?!=))?', text)
-                    if all(field and not assign for field, assign in mentions) and \
-                            not re.search(r'&\s*ctx\.' + r + r'\b', text):
-                        read_only += 1
-                        continue
-                stored.append(r)
-            sync = ''.join(' REX_LEAF_STORE(l_%s, %s);' % (r, r) for r in stored).strip()
-            new = []
-            for l in body:
-                if l.lstrip().startswith('//'):
-                    new.append(l)
-                    continue
-                l = REG.sub(lambda m: 'l_' + m.group(1), l)
-                if sync:
-                    # Braces: the generated code also writes a return as the body of a one-line `if`.
-                    l = RETURN.sub('{ ' + sync + ' return; }', l)
-                new.append(l)
-                if l.strip() == 'REX_FUNC_PROLOGUE();':
-                    for r in regs:
-                        new.append('\tREX_LEAF_LOCAL(%s, l_%s, %s);' % (type_of(r), r, r))
-            if sync:
-                new.append('\t' + sync)  # falling off the end is a return too
-            out.extend(new)
-            done += 1
-            registers += len(regs)
-            touched = True
-        if touched:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    for r in pcg_pool.pmap(functools.partial(_file, a=a, optout=optout), files):
+        done += r['done']
+        already += r['already']
+        skipped += r['skipped']
+        registers += r['registers']
+        read_only += r['read_only']
+        changed += r['changed']
+        opted_out += r['opted_out']
     pch = os.path.join(a.gen, pchs[0])
     text = open(pch, encoding='utf-8').read()
     installed = install_macros(text)

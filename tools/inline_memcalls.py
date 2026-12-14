@@ -25,6 +25,9 @@ import glob
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 SET_R5 = re.compile(r'^\t(?:ctx\.)?r5\.s64 = (-?\d+);$')
 WRITES_R5 = re.compile(r'(?:ctx\.|l_|ll_|\b)r5\.[su](?:64|32) =|REX_LOOP_(?:IN|OUT)\(ll_r5|\(ctx, base\)|'
@@ -66,6 +69,43 @@ template <uint32_t N>
 ''' + END
 
 
+def _file(path, a, mc, ms, call):
+    counts = collections.Counter()
+    sizes = collections.Counter()
+    changed = 0
+    text = open(path, encoding='utf-8').read()
+    lines = text.split('\n')
+    known = None
+    for i, line in enumerate(lines):
+        if line.startswith(('loc_', 'DEFINE_REX_FUNC', '}')):
+            known = None
+            continue
+        m = SET_R5.match(line)
+        if m:
+            known = int(m.group(1))
+            continue
+        c = call.match(line)
+        if c:
+            which = 'memcpy' if c.group(3) in mc else 'memset'
+            counts[which + ' calls'] += 1
+            if known is not None and 1 <= known <= 64:
+                lines[i] = '%sREX_%s_CONST(%d, %s);%s' % (c.group(1), which.upper(), known, c.group(2),
+                                                         c.group(4) or '')
+                counts[which] += 1
+                sizes[(which, known)] += 1
+            known = None
+            continue
+        if known is not None and line.strip() and not line.strip().startswith('//') and WRITES_R5.search(line):
+            known = None
+    counts['already'] += sum(1 for _ in DONE.finditer(text))
+    new = '\n'.join(lines)
+    if new != text:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    return counts, sizes, changed
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True)
@@ -84,37 +124,11 @@ def main():
     counts = collections.Counter()
     sizes = collections.Counter()
     changed = 0
-    for path in sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp'))):
-        text = open(path, encoding='utf-8').read()
-        lines = text.split('\n')
-        known = None
-        for i, line in enumerate(lines):
-            if line.startswith(('loc_', 'DEFINE_REX_FUNC', '}')):
-                known = None
-                continue
-            m = SET_R5.match(line)
-            if m:
-                known = int(m.group(1))
-                continue
-            c = call.match(line)
-            if c:
-                which = 'memcpy' if c.group(3) in mc else 'memset'
-                counts[which + ' calls'] += 1
-                if known is not None and 1 <= known <= 64:
-                    lines[i] = '%sREX_%s_CONST(%d, %s);%s' % (c.group(1), which.upper(), known, c.group(2),
-                                                             c.group(4) or '')
-                    counts[which] += 1
-                    sizes[(which, known)] += 1
-                known = None
-                continue
-            if known is not None and line.strip() and not line.strip().startswith('//') and WRITES_R5.search(line):
-                known = None
-        counts['already'] += sum(1 for _ in DONE.finditer(text))
-        new = '\n'.join(lines)
-        if new != text:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    for c, s, n in pcg_pool.pmap(functools.partial(_file, a=a, mc=mc, ms=ms, call=call),
+                                 sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp')))):
+        counts.update(c)
+        sizes.update(s)
+        changed += n
     pchs = glob.glob(os.path.join(a.gen, '*_pch.h'))
     if len(pchs) != 1:
         sys.exit('ERROR (post-codegen patch): inline_memcalls: no single *_pch.h in %s' % a.gen)

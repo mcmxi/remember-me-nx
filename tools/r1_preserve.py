@@ -47,8 +47,8 @@ NORETURN = ['82BB59B0', '822B27A0', '822B8648', '82BAEAB8', '82BB1130', '82BB4AE
 
 def instructions(lines):
     out = []
-    for line in lds.resolve_stubs(lines):
-        m = lds.COMMENT.match(line)
+    for line in lines:  # resolve_stubs never changes a comment line
+        m = line.startswith('\t// ') and lds.COMMENT.match(line)
         if m:
             out.append((m.group(1), m.group(2).strip()))
     return out

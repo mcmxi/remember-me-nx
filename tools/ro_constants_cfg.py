@@ -37,6 +37,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import leaf_dead_stores as ld  # noqa: E402
 import ro_constants as ro  # noqa: E402
+import functools
+
+import pcg_pool  # noqa: E402
 
 FUNC = re.compile(r'^DEFINE_REX_FUNC\((\w+)\) \{$')
 LOADS = {'lfs': 4, 'lfd': 8, 'lwz': 4, 'lhz': 2, 'lha': 2, 'lbz': 1, 'ld': 8, 'lwa': 4}
@@ -173,6 +176,95 @@ def propagate(nodes, comments, chunks, ctx_regs):
     return state_in, hooked
 
 
+_IMAGE = b''
+
+
+def _state(path, hooks):
+    global _IMAGE
+    _IMAGE = open(path, 'rb').read()
+    ld.MID_ASM_HOOKS = hooks
+
+
+def _file(f, a, records, ranges, base):
+    image = _IMAGE
+    stats = dict(folded=0, already=0, skipped_functions=0, changed=0)
+    by_kind = {}
+
+    def readonly(addr, size):
+        if any(((addr + k) & ~3) in records for k in range(size)):
+            return False
+        return any(st <= addr and addr + size <= en for st, en in ranges)
+
+    path = os.path.join(a.gen, f)
+    lines = open(path, encoding='utf-8').read().split('\n')
+    dirty = False
+    i = 0
+    while i < len(lines):
+        fm = FUNC.match(lines[i])
+        if not fm:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j] != '}':
+            j += 1
+        body = lines[i + 1:j]
+        body_start = i + 1
+        i = j + 1
+        try:
+            nodes = ld.parse_function(body)
+        except Exception:
+            stats['skipped_functions'] += 1
+            continue
+        res = ld.resolve_stubs(body)
+        if len(res) != len(body):
+            stats['skipped_functions'] += 1
+            continue
+        comments, chunks = node_chunks(res)
+        if len(comments) != len(nodes) or not nodes:
+            stats['skipped_functions'] += 1
+            continue
+        ctx_regs = {int(r) for r in CTX_REG.findall('\n'.join(body)) if 14 <= int(r) <= 31}
+        state_in, hooked = propagate(nodes, comments, chunks, ctx_regs)
+        for k, (mn, ops) in enumerate(comments):
+            if mn not in LOADS or state_in[k] is None or hooked[k]:
+                continue
+            dm = DFORM.match(ops)
+            if not dm or dm.group(3) == 'r0':
+                continue
+            known = state_in[k].get(dm.group(3))
+            if known is None:
+                continue
+            size = LOADS[mn]
+            addr = (known + int(dm.group(2))) & 0xFFFFFFFF
+            if not readonly(addr, size):
+                continue
+            text = ' '.join(t for _, t in chunks[k])
+            if 'REX_RO_' in text:
+                stats['already'] += 1
+                continue
+            reg_name = re.compile(r'^(?:ctx\.)?(?:ll_|l_)?%s$' % dm.group(3))
+            hits = [(li, lm) for li, line in chunks[k] for lm in LOAD_EXPR.finditer(line)
+                    if int(lm.group(3)) == int(dm.group(2)) and reg_name.match(lm.group(2))]
+            if len(hits) != 1 or KIND_SIZE[hits[0][1].group(1)] != size:
+                continue
+            li, lm = hits[0]
+            kind = lm.group(1)
+            value = int.from_bytes(image[addr - base:addr - base + size], 'big')
+            suffix = 'ull' if kind == 'U64' else 'u'
+            line = lines[body_start + li]
+            new = '%sREX_RO_CFG_%s(0x%08X, 0x%X%s, %s)%s' % (line[:lm.start()], kind, addr, value, suffix,
+                                                            lm.group(0), line[lm.end():])
+            lines[body_start + li] = new
+            dirty = True
+            stats['folded'] += 1
+            by_kind[mn] = by_kind.get(mn, 0) + 1
+    if dirty:
+        stats['changed'] += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
+    return stats, by_kind
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--gen', required=True)
@@ -200,81 +292,14 @@ def main():
         sys.exit('ERROR (post-codegen patch): ro_constants_cfg: run tools/ro_constants.py first (RexRoCheck)')
     ld.load_mid_asm_hooks(a.gen)
 
-    def readonly(addr, size):
-        if any(((addr + k) & ~3) in records for k in range(size)):
-            return False
-        return any(st <= addr and addr + size <= en for st, en in ranges)
-
     stats = dict(folded=0, already=0, skipped_functions=0, changed=0)
     by_kind = {}
-    for f in files:
-        path = os.path.join(a.gen, f)
-        lines = open(path, encoding='utf-8').read().split('\n')
-        dirty = False
-        i = 0
-        while i < len(lines):
-            fm = FUNC.match(lines[i])
-            if not fm:
-                i += 1
-                continue
-            j = i + 1
-            while j < len(lines) and lines[j] != '}':
-                j += 1
-            body = lines[i + 1:j]
-            body_start = i + 1
-            i = j + 1
-            try:
-                nodes = ld.parse_function(body)
-            except Exception:
-                stats['skipped_functions'] += 1
-                continue
-            res = ld.resolve_stubs(body)
-            if len(res) != len(body):
-                stats['skipped_functions'] += 1
-                continue
-            comments, chunks = node_chunks(res)
-            if len(comments) != len(nodes) or not nodes:
-                stats['skipped_functions'] += 1
-                continue
-            ctx_regs = {int(r) for r in CTX_REG.findall('\n'.join(body)) if 14 <= int(r) <= 31}
-            state_in, hooked = propagate(nodes, comments, chunks, ctx_regs)
-            for k, (mn, ops) in enumerate(comments):
-                if mn not in LOADS or state_in[k] is None or hooked[k]:
-                    continue
-                dm = DFORM.match(ops)
-                if not dm or dm.group(3) == 'r0':
-                    continue
-                known = state_in[k].get(dm.group(3))
-                if known is None:
-                    continue
-                size = LOADS[mn]
-                addr = (known + int(dm.group(2))) & 0xFFFFFFFF
-                if not readonly(addr, size):
-                    continue
-                text = ' '.join(t for _, t in chunks[k])
-                if 'REX_RO_' in text:
-                    stats['already'] += 1
-                    continue
-                reg_name = re.compile(r'^(?:ctx\.)?(?:ll_|l_)?%s$' % dm.group(3))
-                hits = [(li, lm) for li, line in chunks[k] for lm in LOAD_EXPR.finditer(line)
-                        if int(lm.group(3)) == int(dm.group(2)) and reg_name.match(lm.group(2))]
-                if len(hits) != 1 or KIND_SIZE[hits[0][1].group(1)] != size:
-                    continue
-                li, lm = hits[0]
-                kind = lm.group(1)
-                value = int.from_bytes(image[addr - base:addr - base + size], 'big')
-                suffix = 'ull' if kind == 'U64' else 'u'
-                line = lines[body_start + li]
-                new = '%sREX_RO_CFG_%s(0x%08X, 0x%X%s, %s)%s' % (line[:lm.start()], kind, addr, value, suffix,
-                                                                lm.group(0), line[lm.end():])
-                lines[body_start + li] = new
-                dirty = True
-                stats['folded'] += 1
-                by_kind[mn] = by_kind.get(mn, 0) + 1
-        if dirty:
-            stats['changed'] += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
+    for s, kinds in pcg_pool.pmap(functools.partial(_file, a=a, records=records, ranges=ranges, base=base),
+                                  files, init=_state, initargs=(a.image, ld.MID_ASM_HOOKS)):
+        for k, v in s.items():
+            stats[k] += v
+        for k, v in kinds.items():
+            by_kind[k] = by_kind.get(k, 0) + v
     if MARKER not in pch:
         anchor = '#define REX_MEMORY_SIZE'
         if anchor not in pch:

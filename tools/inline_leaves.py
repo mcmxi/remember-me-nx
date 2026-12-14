@@ -29,6 +29,8 @@ import os
 import re
 import sys
 
+import pcg_pool  # noqa: E402
+
 
 def gen_file(gen, suffix):
     """renut-ultimate (2026-11-19, port 186; found by sasrt-nx's sync): the generator names its files after the project
@@ -101,6 +103,62 @@ def parse_functions(files, max_ins, hot=None, hot_max=0):
     return leaves
 
 
+def _restore(path):
+    text = open(path, encoding='utf-8').read()
+    new = restore_text(text)
+    if new != text:
+        open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    return None
+
+
+_SHARED = None
+
+
+def _share(*shared):
+    global _SHARED
+    _SHARED = shared
+
+
+def _redirect(path):
+    leaves, hot, hot_files, max_ins = _SHARED
+    total_calls = total_copies = 0
+    text = open(path, encoding='utf-8').read()
+    used = []
+
+    def redirect(m):
+        name = m.group(1)
+        leaf = leaves.get(name)
+        if leaf is None or leaf[0] == path:
+            return m.group(0)
+        if name in hot and not any(hot_files.get(c) == path for c in hot[name]):
+            # a hot callee above --max: only in its callers' files
+            body = leaf[1]
+            if sum(1 for l in body if l.startswith('\t// ') and not l.startswith('\t// REX')) > max_ins:
+                return m.group(0)
+        if name not in used:
+            used.append(name)
+        return f'REX_INL({name})(ctx, base);'
+
+    new = DIRECT_RE.sub(redirect, text)
+    if not used:
+        return total_calls, total_copies
+    copies = [BEGIN]
+    for name in sorted(used):
+        body = leaves[name][1]
+        copies.append(f'static inline void inl_{name}(PPCContext& __restrict ctx, uint8_t* base) {{')
+        copies += body
+        copies.append('}')
+    copies.append(END)
+    # After the file's includes: before its first function.
+    lines = new.split('\n')
+    first = next(i for i, l in enumerate(lines) if FUNC_RE.match(l) or l.startswith('DEFINE_REX_FUNC('))
+    lines[first:first] = copies + ['']
+    open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
+    total_calls += len(DIRECT_RE.findall(text)) - len(DIRECT_RE.findall(new))
+    total_copies += len(used)
+    return total_calls, total_copies
+
+
 def main():
     args = sys.argv[1:]
     gen = args[args.index('--gen') + 1]
@@ -114,11 +172,7 @@ def main():
                 hot.setdefault(parts[1], set()).add(parts[0])
     files = sorted(glob.glob(os.path.join(gen, '*_recomp.*.cpp')))
     # Restore every file first (the copies and the calls), then, unless --restore, add them again.
-    for path in files:
-        text = open(path, encoding='utf-8').read()
-        new = restore_text(text)
-        if new != text:
-            open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    pcg_pool.pmap(_restore, files)
     if '--restore' in args:
         return
     pch = gen_file(gen, 'pch.h')
@@ -137,41 +191,9 @@ def main():
                 if m and m.group(1) in callers:
                     hot_files.setdefault(m.group(1), path)
     total_calls = total_copies = 0
-    for path in files:
-        text = open(path, encoding='utf-8').read()
-        used = []
-
-        def redirect(m):
-            name = m.group(1)
-            leaf = leaves.get(name)
-            if leaf is None or leaf[0] == path:
-                return m.group(0)
-            if name in hot and not any(hot_files.get(c) == path for c in hot[name]):
-                # a hot callee above --max: only in its callers' files
-                body = leaf[1]
-                if sum(1 for l in body if l.startswith('\t// ') and not l.startswith('\t// REX')) > max_ins:
-                    return m.group(0)
-            if name not in used:
-                used.append(name)
-            return f'REX_INL({name})(ctx, base);'
-
-        new = DIRECT_RE.sub(redirect, text)
-        if not used:
-            continue
-        copies = [BEGIN]
-        for name in sorted(used):
-            body = leaves[name][1]
-            copies.append(f'static inline void inl_{name}(PPCContext& __restrict ctx, uint8_t* base) {{')
-            copies += body
-            copies.append('}')
-        copies.append(END)
-        # After the file's includes: before its first function.
-        lines = new.split('\n')
-        first = next(i for i, l in enumerate(lines) if FUNC_RE.match(l) or l.startswith('DEFINE_REX_FUNC('))
-        lines[first:first] = copies + ['']
-        open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
-        total_calls += len(DIRECT_RE.findall(text)) - len(DIRECT_RE.findall(new))
-        total_copies += len(used)
+    for c, n in pcg_pool.pmap(_redirect, files, init=_share, initargs=(leaves, hot, hot_files, max_ins)):
+        total_calls += c
+        total_copies += n
     print(f'inline_leaves: {len(leaves)} tiny leaf functions (<= {max_ins} guest instructions, no calls; '
           f'{sum(1 for h in hot if h in leaves)} of the {len(hot)} hot callees up to {hot_max}); '
           f'{total_calls} calls in other files go to {total_copies} inline copies')

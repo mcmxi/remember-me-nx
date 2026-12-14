@@ -47,6 +47,9 @@ import argparse
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 STORE = re.compile(r'^\tREX_STORE(?:_D)?_U32\((.*), (?:ctx\.)?temp\.u32\);$')
 FENCE = re.compile(r'^loc_|\(ctx, base[,)]|REX_CALL_INDIRECT_|REX_LOOP_BARRIER|^DEFINE_REX_FUNC|^\}')
@@ -138,6 +141,124 @@ MACROS_ANY = MARKER_ANY + '''
 '''
 
 
+def _file(f, a):
+    sites = 0
+    present = 0
+    changed = 0
+    forwarded = 0
+    any_loads = 0
+    any_stores = 0
+    any_present = 0
+    any_forwarded = 0
+    dbl_loads = 0
+    dbl_present = 0
+    dbl_forwarded = 0
+    path = os.path.join(a.gen, f)
+    lines = open(path, encoding='utf-8').read().split('\n')
+    out = []
+    i = 0
+    n = 0
+    stored = set()  # addresses of the float stores since the last label, call or barrier
+    stored64 = set()  # #231: the 64-bit integer stores' addresses, the same way
+    while i < len(lines):
+        line = lines[i]
+        if FENCE.search(line):
+            stored.clear()
+            stored64.clear()
+        else:
+            st = STORE.match(line)
+            if st:
+                stored.add(st.group(1))
+            st = STORE64.match(line)
+            if st:
+                stored64.add(st.group(1))
+        if a.undo:
+            m = NEW64.match(line)
+            if m:
+                out.append('\t%s.u64 = %s_U64(%s);' % (m.group(1), m.group(2), m.group(3)))
+                n += 1
+                i += 1
+                continue
+            m = NEW.match(line)
+            if m:
+                out.append('\ttemp.u32 = %s_U32(%s);' % (m.group(2), m.group(3)))
+                out.append('\t%s.f64 = double(temp.f32);' % m.group(1))
+                n += 1
+                i += 1
+                continue
+            m = NEW_ANY.match(line)
+            if m:
+                out.append('\ttemp.u32 = %s_U32(%s);' % (m.group(2), m.group(3)))
+                out.append('\t%s.f64 = rex::ppc::SingleToDoubleAnyMode(temp.u32);' % m.group(1))
+                n += 1
+                i += 1
+                continue
+            m = NEW_STORE_ANY.match(line)
+            if m:
+                out.append('\ttemp.f32 = rex::ppc::DoubleToSingleAnyMode(%s);' % m.group(4))
+                out.append('\t%s_U32%s(%s, temp.u32);' % (m.group(1), m.group(2) or '', m.group(3)))
+                n += 1
+                i += 1
+                continue
+        else:
+            if NEW64.match(line):
+                dbl_present += 1
+            m = LOAD64.match(line) if a.doubles else None
+            if m and next_use_is_double(lines, i, m.group(1)):
+                if m.group(3) in stored64:
+                    dbl_forwarded += 1
+                else:
+                    out.append('\t%s.f64 = %s_F64(%s);' % (m.group(1), m.group(2), m.group(3)))
+                    dbl_loads += 1
+                    n += 1
+                    i += 1
+                    continue
+            if NEW_ANY.match(line) or NEW_STORE_ANY.match(line):
+                any_present += 1
+            # M-23: the store of a DoubleToSingleAnyMode result (its address is not an integer store's: no entry
+            # in 'stored', so a later load from it may take the vector form too).
+            t = TO_SINGLE.match(line) if a.any_mode else None
+            sa = STORE_ANY.match(lines[i + 1]) if t and i + 1 < len(lines) else None
+            if t and sa and sa.group(4) == t.group(1):
+                out.append('\t%s_F32ANY%s(%s, %s);' % (sa.group(1), sa.group(2) or '', sa.group(3), t.group(2)))
+                stored.discard(sa.group(3))
+                any_stores += 1
+                n += 1
+                i += 2
+                continue
+            # M-23: the load that feeds SingleToDoubleAnyMode (kept as it is after an integer store to the address)
+            m = LOAD.match(line)
+            ua = USE_ANY.match(lines[i + 1]) if m and a.any_mode and i + 1 < len(lines) else None
+            if m and ua and ua.group(2) == m.group(1):
+                if m.group(3) in stored:
+                    any_forwarded += 1
+                else:
+                    out.append('\t%s.f64 = %s_F64ANY(%s);' % (ua.group(1), m.group(2), m.group(3)))
+                    any_loads += 1
+                    n += 1
+                    i += 2
+                    continue
+            if NEW.match(line):
+                present += 1
+            m = LOAD.match(line)
+            u = USE.match(lines[i + 1]) if m and i + 1 < len(lines) else None
+            if m and u and u.group(2) == m.group(1) and m.group(3) in stored:
+                forwarded += 1
+            elif m and u and u.group(2) == m.group(1):
+                out.append('\t%s.f64 = double(%s_F32(%s));' % (u.group(1), m.group(2), m.group(3)))
+                n += 1
+                i += 2
+                continue
+        out.append(line)
+        i += 1
+    if n:
+        sites += n
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    return dict(sites=sites, present=present, changed=changed, forwarded=forwarded, any_loads=any_loads, any_stores=any_stores, any_present=any_present, any_forwarded=any_forwarded, dbl_loads=dbl_loads, dbl_present=dbl_present, dbl_forwarded=dbl_forwarded)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp and *_pch.h)')
@@ -156,110 +277,18 @@ def main():
     sites = present = changed = forwarded = 0
     any_loads = any_stores = any_present = any_forwarded = 0  # blur-nx (2026-11-13, M-23)
     dbl_loads = dbl_present = dbl_forwarded = 0  # blur-nx (2026-11-17, #231)
-    for f in files:
-        path = os.path.join(a.gen, f)
-        lines = open(path, encoding='utf-8').read().split('\n')
-        out = []
-        i = 0
-        n = 0
-        stored = set()  # addresses of the float stores since the last label, call or barrier
-        stored64 = set()  # #231: the 64-bit integer stores' addresses, the same way
-        while i < len(lines):
-            line = lines[i]
-            if FENCE.search(line):
-                stored.clear()
-                stored64.clear()
-            else:
-                st = STORE.match(line)
-                if st:
-                    stored.add(st.group(1))
-                st = STORE64.match(line)
-                if st:
-                    stored64.add(st.group(1))
-            if a.undo:
-                m = NEW64.match(line)
-                if m:
-                    out.append('\t%s.u64 = %s_U64(%s);' % (m.group(1), m.group(2), m.group(3)))
-                    n += 1
-                    i += 1
-                    continue
-                m = NEW.match(line)
-                if m:
-                    out.append('\ttemp.u32 = %s_U32(%s);' % (m.group(2), m.group(3)))
-                    out.append('\t%s.f64 = double(temp.f32);' % m.group(1))
-                    n += 1
-                    i += 1
-                    continue
-                m = NEW_ANY.match(line)
-                if m:
-                    out.append('\ttemp.u32 = %s_U32(%s);' % (m.group(2), m.group(3)))
-                    out.append('\t%s.f64 = rex::ppc::SingleToDoubleAnyMode(temp.u32);' % m.group(1))
-                    n += 1
-                    i += 1
-                    continue
-                m = NEW_STORE_ANY.match(line)
-                if m:
-                    out.append('\ttemp.f32 = rex::ppc::DoubleToSingleAnyMode(%s);' % m.group(4))
-                    out.append('\t%s_U32%s(%s, temp.u32);' % (m.group(1), m.group(2) or '', m.group(3)))
-                    n += 1
-                    i += 1
-                    continue
-            else:
-                if NEW64.match(line):
-                    dbl_present += 1
-                m = LOAD64.match(line) if a.doubles else None
-                if m and next_use_is_double(lines, i, m.group(1)):
-                    if m.group(3) in stored64:
-                        dbl_forwarded += 1
-                    else:
-                        out.append('\t%s.f64 = %s_F64(%s);' % (m.group(1), m.group(2), m.group(3)))
-                        dbl_loads += 1
-                        n += 1
-                        i += 1
-                        continue
-                if NEW_ANY.match(line) or NEW_STORE_ANY.match(line):
-                    any_present += 1
-                # M-23: the store of a DoubleToSingleAnyMode result (its address is not an integer store's: no entry
-                # in 'stored', so a later load from it may take the vector form too).
-                t = TO_SINGLE.match(line) if a.any_mode else None
-                sa = STORE_ANY.match(lines[i + 1]) if t and i + 1 < len(lines) else None
-                if t and sa and sa.group(4) == t.group(1):
-                    out.append('\t%s_F32ANY%s(%s, %s);' % (sa.group(1), sa.group(2) or '', sa.group(3), t.group(2)))
-                    stored.discard(sa.group(3))
-                    any_stores += 1
-                    n += 1
-                    i += 2
-                    continue
-                # M-23: the load that feeds SingleToDoubleAnyMode (kept as it is after an integer store to the address)
-                m = LOAD.match(line)
-                ua = USE_ANY.match(lines[i + 1]) if m and a.any_mode and i + 1 < len(lines) else None
-                if m and ua and ua.group(2) == m.group(1):
-                    if m.group(3) in stored:
-                        any_forwarded += 1
-                    else:
-                        out.append('\t%s.f64 = %s_F64ANY(%s);' % (ua.group(1), m.group(2), m.group(3)))
-                        any_loads += 1
-                        n += 1
-                        i += 2
-                        continue
-                if NEW.match(line):
-                    present += 1
-                m = LOAD.match(line)
-                u = USE.match(lines[i + 1]) if m and i + 1 < len(lines) else None
-                if m and u and u.group(2) == m.group(1) and m.group(3) in stored:
-                    forwarded += 1
-                elif m and u and u.group(2) == m.group(1):
-                    out.append('\t%s.f64 = double(%s_F32(%s));' % (u.group(1), m.group(2), m.group(3)))
-                    n += 1
-                    i += 2
-                    continue
-            out.append(line)
-            i += 1
-        if n:
-            sites += n
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    for r in pcg_pool.pmap(functools.partial(_file, a=a), files):
+        sites += r['sites']
+        present += r['present']
+        changed += r['changed']
+        forwarded += r['forwarded']
+        any_loads += r['any_loads']
+        any_stores += r['any_stores']
+        any_present += r['any_present']
+        any_forwarded += r['any_forwarded']
+        dbl_loads += r['dbl_loads']
+        dbl_present += r['dbl_present']
+        dbl_forwarded += r['dbl_forwarded']
     pch = os.path.join(a.gen, pchs[0])
     text = open(pch, encoding='utf-8').read()
     if not a.undo and MARKER not in text:

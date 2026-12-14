@@ -36,6 +36,7 @@ import os
 import re
 import struct
 import sys
+import functools
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY_POINT = 0x826F46F0  # banjo-nx: the image's PE header (AddressOfEntryPoint 0x6F46F0 + base 0x82000000; title update 3, the base's 0x82718798)
@@ -98,6 +99,7 @@ def address_operand(op):
     return 0 if reg in ('r0', '0') else regs(reg)
 
 
+@functools.lru_cache(maxsize=1 << 18)
 def defuse(mn, operands):
     """(written, read) register masks of one guest instruction; unknown forms read everything and write nothing."""
     base = mn.rstrip('.').rstrip('+-')
@@ -166,7 +168,7 @@ def resolve_stubs(lines):
     instruction comments: the nodes and the statements stay aligned."""
     target = {}
     for i, line in enumerate(lines):
-        m = STUB_LABEL.match(line)
+        m = line.startswith('loc_') and STUB_LABEL.match(line)
         if not m:
             continue
         for j in range(i + 1, len(lines)):
@@ -263,11 +265,11 @@ def parse_function(lines):
     pending_labels = []
     cur = None
     for line in lines:
-        m = LABEL.match(line)
+        m = line.startswith('loc_') and LABEL.match(line)
         if m:
             pending_labels.append(m.group(1))
             continue
-        m = COMMENT.match(line)
+        m = line.startswith('\t// ') and COMMENT.match(line)
         if m:
             d, u = defuse(m.group(1), m.group(2))
             cur = len(nodes)
@@ -302,7 +304,7 @@ def parse_function(lines):
                     continue
                 if 'REX_CALL_INDIRECT' in line or 'REX_PROMOTED' in line or 'ppc_trap' in line:
                     node.use = ALL
-                for m in OTHER_CALL.finditer(line):
+                for m in (OTHER_CALL.finditer(line) if '(ctx, base)' in line else ()):
                     name = m.group(1)
                     if re.match(r'^(?:__imp__)?sub_[0-9A-F]{8}$', name):
                         continue
@@ -310,7 +312,7 @@ def parse_function(lines):
                         node.use |= R(0) | R(11) | R(12)
                     else:
                         node.use = ALL
-                c = CALL.search(line)
+                c = '(ctx, base)' in line and CALL.search(line)
                 if c:
                     node.call = (int(c.group(2), 16), bool(c.group(1)))
                     rest = line[c.end():].lstrip(';') + ' ' + ' '.join(chunk[k + 1:k + 2])
@@ -321,7 +323,7 @@ def parse_function(lines):
                             falls = False
                             break
                     continue
-                g = GOTO.search(line)
+                g = 'goto ' in line and GOTO.search(line)
                 if line.startswith('if') or line.startswith('--'):
                     if g:
                         targets.append(g.group(1))
@@ -332,7 +334,7 @@ def parse_function(lines):
                     targets.append(g.group(1))
                     falls = False
                     break
-                if re.match(r'^(\{.*)?return;( \})?$', line):
+                if 'return;' in line and re.match(r'^(\{.*)?return;( \})?$', line):
                     node.exit = True
                     falls = False
                     break

@@ -22,6 +22,9 @@ import glob
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 LANE = r'(?P<ind{k}>\s*)(?P<d{k}>[\w.]+)\.(?P<t{k}>u32|s32)\[{k}\] = (?P<a{k}>[\w.]+)\.(?P=t{k})\[{k}\] >> \((?P<b{k}>[\w.]+)\.u8\[{b}\] & 0x1F\);\n'
 SRW = re.compile(''.join(LANE.format(k=k, b=4 * k) for k in range(4)))
@@ -39,11 +42,7 @@ MACROS = MARKER + '''
 ''' + END
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp and *_pch.h)')
-    ap.add_argument('--check', action='store_true', help='count only, write nothing')
-    a = ap.parse_args()
+def _file(path, a):
     n = {'u32': 0, 's32': 0, 'sllv': 0, 'mixed': 0}
     changed = 0
 
@@ -61,14 +60,28 @@ def main():
         n['sllv'] += 1
         return m.group(1) + 'REX_SLLV_31(a, shift));'
 
-    for path in sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp'))):
-        text = open(path, encoding='utf-8').read()
-        new = SRW.sub(srw, text)
-        new = SLLV.sub(sllv, new)
-        if new != text:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    text = open(path, encoding='utf-8').read()
+    new = SRW.sub(srw, text)
+    new = SLLV.sub(sllv, new)
+    if new != text:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    return n, changed
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp and *_pch.h)')
+    ap.add_argument('--check', action='store_true', help='count only, write nothing')
+    a = ap.parse_args()
+    n = {'u32': 0, 's32': 0, 'sllv': 0, 'mixed': 0}
+    changed = 0
+
+    for counts, c in pcg_pool.pmap(functools.partial(_file, a=a), sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp')))):
+        for k, v in counts.items():
+            n[k] += v
+        changed += c
     pchs = glob.glob(os.path.join(a.gen, '*_pch.h'))
     if len(pchs) != 1:
         sys.exit('ERROR (post-codegen patch): vec_shift_whole: no single *_pch.h in %s' % a.gen)

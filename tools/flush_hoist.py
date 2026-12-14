@@ -38,6 +38,9 @@ import collections
 import json
 import os
 import re
+import functools
+
+import pcg_pool  # noqa: E402
 
 FUNC = re.compile(r'^DEFINE_REX_FUNC\((\w+)\) \{$')
 LABEL = re.compile(r'^(loc_[0-9A-Fa-f]+):$')
@@ -173,6 +176,41 @@ def process(body, stats):
     return lines if changed else None
 
 
+def _file(f, a):
+    stats = collections.Counter()
+    hoisted_in = collections.Counter()
+    path = os.path.join(a.gen, f)
+    lines = open(path, encoding='utf-8').read().split('\n')
+    out = []
+    i = 0
+    changed = False
+    while i < len(lines):
+        m = FUNC.match(lines[i])
+        if not m:
+            out.append(lines[i])
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j] != '}':
+            j += 1
+        body = lines[i + 1:j]
+        before = stats['hoisted']
+        for _ in range(64):
+            new = process(body, stats)
+            if new is None:
+                break
+            body = new
+        if stats['hoisted'] != before:
+            hoisted_in[m.group(1)] += stats['hoisted'] - before
+            changed = True
+        out.append(lines[i])
+        out.extend(body)
+        i = j
+    if changed and not a.check:
+        open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    return stats, hoisted_in
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True)
@@ -198,36 +236,9 @@ def main():
     pch = [f for f in os.listdir(a.gen) if f.endswith('_pch.h')][0]
     stats = collections.Counter()
     hoisted_in = collections.Counter()
-    for f in files:
-        path = os.path.join(a.gen, f)
-        lines = open(path, encoding='utf-8').read().split('\n')
-        out = []
-        i = 0
-        changed = False
-        while i < len(lines):
-            m = FUNC.match(lines[i])
-            if not m:
-                out.append(lines[i])
-                i += 1
-                continue
-            j = i + 1
-            while j < len(lines) and lines[j] != '}':
-                j += 1
-            body = lines[i + 1:j]
-            before = stats['hoisted']
-            for _ in range(64):
-                new = process(body, stats)
-                if new is None:
-                    break
-                body = new
-            if stats['hoisted'] != before:
-                hoisted_in[m.group(1)] += stats['hoisted'] - before
-                changed = True
-            out.append(lines[i])
-            out.extend(body)
-            i = j
-        if changed and not a.check:
-            open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    for s, h in pcg_pool.pmap(functools.partial(_file, a=a), files):
+        stats.update(s)
+        hoisted_in.update(h)
     if not a.check:
         p = os.path.join(a.gen, pch)
         t = open(p, encoding='utf-8').read()

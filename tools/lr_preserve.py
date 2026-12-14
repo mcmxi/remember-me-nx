@@ -42,11 +42,18 @@ import dead_ctx_defs as dcd  # noqa: E402
 
 DFORM = re.compile(r'^(-?\d+)\((r\d+)\)$')
 ASSIGN = re.compile(r'^(?:REX_DEAD_DEF\()?((?:ctx\.)?[rf]\d+)\.(?:u64|s64|u32|s32|u8|u16|s8|s16|f64)\s*=')
+LR_READ = re.compile(r'^REX_LR_READ\(((?:ctx\.)?r\d+)\);')
+LR_SAVE = re.compile(r'^REX_DEAD_LR_SAVE\(REX_STORE_D_U32\(ctx\.r1\.u32, -8, ((?:ctx\.)?r\d+)\.u32\)\);')
+LR_WRITE = re.compile(r'^REX_LR_WRITE\(((?:ctx\.)?r\d+)\);')
+LR_LOAD = re.compile(r'^((?:ctx\.)?r\d+)\.u64 = REX_LOAD_D_U32\(ctx\.r1\.u32, -8\);')
+LR_COPY = re.compile(r'^((?:ctx\.)?r\d+)\.u64 = ctx\.lr;')
+LR_SET = re.compile(r'^ctx\.lr = ((?:ctx\.)?r\d+)\.u64;')
 NORETURN = {'82BB59B0', '822B27A0', '822B8648', '82BAEAB8', '82BB1130', '82BB4AE0', '82BB4D00', '82BB9B78', '82BCDC10'}
 
 
 def instructions(lines):
-    return [(m.group(1), m.group(2).strip()) for m in (lds.COMMENT.match(l) for l in lds.resolve_stubs(lines)) if m]
+    # resolve_stubs never changes a comment line, so the comments are read from the lines as they are
+    return [(m.group(1), m.group(2).strip()) for m in (lds.COMMENT.match(l) for l in lines if l.startswith('\t// ')) if m]
 
 
 def flow(nodes, ins, chunks, pres, assume):
@@ -75,35 +82,35 @@ def flow(nodes, ins, chunks, pres, assume):
         node = nodes[i]
         stmts = [t for _, t in chunks[i][1]]
         for k, t in enumerate(stmts):
-            m = re.match(r'^REX_LR_READ\(((?:ctx\.)?r\d+)\);', t)
+            m = t.startswith('REX_LR_READ(') and LR_READ.match(t)
             if m:
                 (regs.add if lr == E else regs.discard)(m.group(1))
                 continue
-            m = re.match(r'^REX_DEAD_LR_SAVE\(REX_STORE_D_U32\(ctx\.r1\.u32, -8, ((?:ctx\.)?r\d+)\.u32\)\);', t)
+            m = t.startswith('REX_DEAD_LR_SAVE(') and LR_SAVE.match(t)
             if m:
                 slot = E if (m.group(1) in regs and d == 0) else T
                 continue
-            m = re.match(r'^REX_LR_WRITE\(((?:ctx\.)?r\d+)\);', t)
+            m = t.startswith('REX_LR_WRITE(') and LR_WRITE.match(t)
             if m:
                 ok = m.group(1) in regs and lr == E
                 (proven if ok else unproven).add(chunks[i][1][k][0])
                 lr = E if m.group(1) in regs else T
                 continue
-            m = re.match(r'^((?:ctx\.)?r\d+)\.u64 = REX_LOAD_D_U32\(ctx\.r1\.u32, -8\);', t)
+            m = 'REX_LOAD_D_U32(ctx.r1.u32, -8)' in t and LR_LOAD.match(t)
             if m:
                 (regs.add if (slot == E and d == 0) else regs.discard)(m.group(1))
                 continue
-            m = re.match(r'^((?:ctx\.)?r\d+)\.u64 = ctx\.lr;', t)
+            m = '.u64 = ctx.lr;' in t and LR_COPY.match(t)
             if m:
                 (regs.add if lr == E else regs.discard)(m.group(1))
                 continue
-            if re.match(r'^ctx\.lr = ', t):
-                m = re.match(r'^ctx\.lr = ((?:ctx\.)?r\d+)\.u64;', t)
+            if t.startswith('ctx.lr = '):
+                m = LR_SET.match(t)
                 lr = E if (m and m.group(1) in regs) else T
                 continue
             if 'ctx.lr' in t:
                 lr = T                      # old_lr blocks and the like
-            m = ASSIGN.match(t)
+            m = '=' in t and ASSIGN.match(t)
             if m:
                 regs.discard(m.group(1))
         # r1 and stores to the slot (guest instruction level)

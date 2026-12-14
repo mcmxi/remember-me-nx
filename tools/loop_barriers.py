@@ -36,6 +36,9 @@ older pch macro is replaced.
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 LABEL = re.compile(r'^(loc_[0-9A-F]{8}):\s*$')
 GOTO = re.compile(r'goto (loc_[0-9A-F]{8});')
@@ -192,49 +195,58 @@ def needed_headers(body, headers):
     return need
 
 
+def _file(f, folder, check, everywhere):
+    headers_total = 0
+    barriers_total = 0
+    files = 0
+    path = os.path.join(folder, f)
+    lines = open(path, encoding='utf-8').read().split('\n')
+    # Without the barriers of an earlier run: they are decided again.
+    plain = [l for l in lines if l != BARRIER]
+    out = []
+    i = 0
+    while i < len(plain):
+        if not plain[i].startswith('DEFINE_REX_FUNC('):
+            out.append(plain[i])
+            i += 1
+            continue
+        j = i + 1
+        while j < len(plain) and plain[j] != '}':
+            j += 1
+        body = plain[i + 1:j]
+        headers, seen = {}, {}
+        for k, line in enumerate(body):
+            m = LABEL.match(line)
+            if m:
+                seen[m.group(1)] = k
+                continue
+            for target in GOTO.findall(line):
+                if target in seen:
+                    headers[target] = seen[target]
+        need = set(headers) if everywhere else needed_headers(body, headers)
+        headers_total += len(headers)
+        barriers_total += len(need)
+        out.append(plain[i])
+        for line in body:
+            out.append(line)
+            m = LABEL.match(line)
+            if m and m.group(1) in need:
+                out.append(BARRIER)
+        i = j
+    if out != lines:
+        files += 1
+        if not check:
+            open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    return dict(headers_total=headers_total, barriers_total=barriers_total, files=files)
+
+
 def process(folder, check, everywhere):
     headers_total = barriers_total = files = 0
-    for f in sorted(os.listdir(folder)):
-        if not re.match(r'\w+_recomp\.\d+\.cpp$', f):
-            continue
-        path = os.path.join(folder, f)
-        lines = open(path, encoding='utf-8').read().split('\n')
-        # Without the barriers of an earlier run: they are decided again.
-        plain = [l for l in lines if l != BARRIER]
-        out = []
-        i = 0
-        while i < len(plain):
-            if not plain[i].startswith('DEFINE_REX_FUNC('):
-                out.append(plain[i])
-                i += 1
-                continue
-            j = i + 1
-            while j < len(plain) and plain[j] != '}':
-                j += 1
-            body = plain[i + 1:j]
-            headers, seen = {}, {}
-            for k, line in enumerate(body):
-                m = LABEL.match(line)
-                if m:
-                    seen[m.group(1)] = k
-                    continue
-                for target in GOTO.findall(line):
-                    if target in seen:
-                        headers[target] = seen[target]
-            need = set(headers) if everywhere else needed_headers(body, headers)
-            headers_total += len(headers)
-            barriers_total += len(need)
-            out.append(plain[i])
-            for line in body:
-                out.append(line)
-                m = LABEL.match(line)
-                if m and m.group(1) in need:
-                    out.append(BARRIER)
-            i = j
-        if out != lines:
-            files += 1
-            if not check:
-                open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    names = [f for f in sorted(os.listdir(folder)) if re.match(r'\w+_recomp\.\d+\.cpp$', f)]
+    for r in pcg_pool.pmap(functools.partial(_file, folder=folder, check=check, everywhere=everywhere), names):
+        headers_total += r['headers_total']
+        barriers_total += r['barriers_total']
+        files += r['files']
     pch = next((os.path.join(folder, f) for f in os.listdir(folder) if f.endswith('_pch.h')), None)
     if not pch:
         sys.exit(f'loop barriers: no *_pch.h in {folder}')

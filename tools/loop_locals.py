@@ -47,6 +47,9 @@ import argparse
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 FUNC = re.compile(r'^DEFINE_REX_FUNC\((\w+)\) \{$')
 
@@ -315,6 +318,45 @@ def convert(body, c):
     return new
 
 
+def _file(f, a, optout):
+    c = Counts()
+    changed = 0
+    opted_out = 0
+    path = os.path.join(a.gen, f)
+    lines = open(path, encoding='utf-8').read().split('\n')
+    out = []
+    touched = False
+    i = 0
+    while i < len(lines):
+        out.append(lines[i])
+        func = FUNC.match(lines[i])
+        if not func:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j] != '}':
+            j += 1
+        body = lines[i + 1:j]
+        i = j
+        code_text = '\n'.join(l for l in body if is_code(l))
+        new = None
+        if func.group(1) in optout:
+            opted_out += 1
+        elif LEAF_CALL.search(code_text) and 'setjmp' not in code_text and 'longjmp' not in code_text and \
+                any(l.strip() == 'REX_FUNC_PROLOGUE();' for l in body):
+            new = convert(body, c)
+        if new is None:
+            out.extend(body)
+        else:
+            out.extend(new)
+            touched = True
+    if touched:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+    return c, changed, opted_out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp and *_pch.h)')
@@ -329,39 +371,15 @@ def main():
     changed = 0
     optout = read_optout('loop')
     opted_out = 0
-    for f in files:
-        path = os.path.join(a.gen, f)
-        lines = open(path, encoding='utf-8').read().split('\n')
-        out = []
-        touched = False
-        i = 0
-        while i < len(lines):
-            out.append(lines[i])
-            func = FUNC.match(lines[i])
-            if not func:
-                i += 1
-                continue
-            j = i + 1
-            while j < len(lines) and lines[j] != '}':
-                j += 1
-            body = lines[i + 1:j]
-            i = j
-            code_text = '\n'.join(l for l in body if is_code(l))
-            new = None
-            if func.group(1) in optout:
-                opted_out += 1
-            elif LEAF_CALL.search(code_text) and 'setjmp' not in code_text and 'longjmp' not in code_text and \
-                    any(l.strip() == 'REX_FUNC_PROLOGUE();' for l in body):
-                new = convert(body, c)
-            if new is None:
-                out.extend(body)
+    for r, n, o in pcg_pool.pmap(functools.partial(_file, a=a, optout=optout), files):
+        for k, v in vars(r).items():
+            if isinstance(v, dict):
+                for name, count in v.items():
+                    c.unknown[name] = c.unknown.get(name, 0) + count
             else:
-                out.extend(new)
-                touched = True
-        if touched:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out))
+                setattr(c, k, getattr(c, k) + v)
+        changed += n
+        opted_out += o
     pch = os.path.join(a.gen, pchs[0])
     text = open(pch, encoding='utf-8').read()
     installed = install_macros(text)

@@ -72,6 +72,16 @@ HOOK_TOMLS = [APP, os.path.join(APP, 'config', 'renut_hooks.toml'), os.path.join
               os.path.join(APP, 'config', 'renut_crt.toml')]
 
 
+def start(*args):
+    return args, subprocess.Popen([sys.executable, *args], cwd=ROOT)
+
+
+def finish(started):
+    args, process = started
+    if process.wait() != 0:
+        sys.exit(f'post_codegen: {os.path.basename(args[0])} failed ({process.returncode})')
+
+
 def run(*args):
     result = subprocess.run([sys.executable, *args], cwd=ROOT)
     if result.returncode != 0:
@@ -244,12 +254,13 @@ def main():
     # cpu_aggressive E: r1 as a local mirror in the functions where it compiles cheaper (app/config/r1_local_choice.json),
     # on the whole-program proof that callees return with r1 unchanged. REX_R1_CHECK (PC verify) tests the assumed
     # calls, REX_R1_STRICT reloads after them, REX_R1_LOCAL_OFF is the original code.
-    run(tool('r1_preserve.py'), '--gen', gen, '--out', os.path.join(proofs, 'strict'))
+    strict = start(tool('r1_preserve.py'), '--gen', gen, '--out', os.path.join(proofs, 'strict'))
     # blur-nx (2026-11-13, near-exact #9): with BLUR_NX_R1_ASSUME=1 in the environment, the assumed proof also takes a
     # function as preserving unless its own body fails (r1_preserve.py --near-exact); the strict one stays a proof, so
     # REX_R1_CHECK (PC) tests every call the assumption covers.
     run(tool('r1_preserve.py'), '--gen', gen, '--out', os.path.join(proofs, 'assumed'), '--indirect-preserve',
         *(['--near-exact'] if os.environ.get('BLUR_NX_R1_ASSUME') == '1' else []))
+    finish(strict)
     run(tool('r1_local.py'), '--gen', gen, '--proof-strict', os.path.join(proofs, 'strict', 'r1_preserve.json'),
         '--proof-assumed', os.path.join(proofs, 'assumed', 'r1_preserve.json'),
         '--only-file', os.path.join(APP, 'config', 'r1_local_choice.json'))

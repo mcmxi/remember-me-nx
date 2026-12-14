@@ -19,6 +19,9 @@ import glob
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 LEFT = re.compile(r'^\tfor \(size_t i = 0; i < \(16 - \(ea & 0xF\)\); i\+\+\)\n'
                   r'\t\tREX_STORE_U8\(ea \+ i, ([\w.]+)\.u8\[15 - i\]\);$', re.M)
@@ -40,23 +43,35 @@ MACROS = MARKER + '''
 ''' + END
 
 
+def _file(path, a):
+    left = 0
+    right = 0
+    changed = 0
+    already = 0
+    text = open(path, encoding='utf-8').read()
+    already += text.count('REX_STVLX(') + text.count('REX_STVRX(')
+    new, nl = LEFT.subn(r'\tREX_STVLX(ea, \1);', text)
+    new, nr = RIGHT.subn(r'\tREX_STVRX(ea, \1);', new)
+    left += nl
+    right += nr
+    if new != text:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    return dict(left=left, right=right, changed=changed, already=already)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp and *_pch.h)')
     ap.add_argument('--check', action='store_true', help='count only, write nothing')
     a = ap.parse_args()
     left = right = changed = already = 0
-    for path in sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp'))):
-        text = open(path, encoding='utf-8').read()
-        already += text.count('REX_STVLX(') + text.count('REX_STVRX(')
-        new, nl = LEFT.subn(r'\tREX_STVLX(ea, \1);', text)
-        new, nr = RIGHT.subn(r'\tREX_STVRX(ea, \1);', new)
-        left += nl
-        right += nr
-        if new != text:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    for r in pcg_pool.pmap(functools.partial(_file, a=a), sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp')))):
+        left += r['left']
+        right += r['right']
+        changed += r['changed']
+        already += r['already']
     pchs = glob.glob(os.path.join(a.gen, '*_pch.h'))
     if len(pchs) != 1:
         sys.exit('ERROR (post-codegen patch): vec_unaligned_stores: no single *_pch.h in %s' % a.gen)

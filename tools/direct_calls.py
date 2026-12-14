@@ -25,6 +25,9 @@
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # repository root
 APP = os.path.join(ROOT, 'app')
@@ -92,6 +95,33 @@ def hooked(gen=GEN):
     return names
 
 
+def _file(f, gen, undo, redo, dry, with_hook):
+    call = re.compile(r'(?<![\w])sub_([0-9A-F]{8})\(ctx, base\);')
+    direct = re.compile(r'__imp__sub_([0-9A-F]{8})\(ctx, base\);')
+    changed = 0
+    files = 0
+    seen = 0
+    already_direct = 0
+    path = os.path.join(gen, f)
+    text = open(path, encoding='utf-8').read()
+    seen += 1
+    already_direct += len(direct.findall(text))
+    if undo:
+        new_value, n = direct.subn(lambda m: 'sub_%s(ctx, base);' % m.group(1), text)
+    else:
+        def change(m):
+            return m.group(0) if 'sub_' + m.group(1) in with_hook else '__imp__sub_%s(ctx, base);' % m.group(1)
+        source = direct.sub(lambda m: 'sub_%s(ctx, base);' % m.group(1), text) if redo else text
+        new_value = call.sub(change, source)
+        n = len(call.findall(source)) - len(call.findall(new_value))
+    if new_value != text:
+        files += 1
+        if not dry:
+            open(path, 'w', encoding='utf-8', newline='\n').write(new_value)
+    changed += n
+    return dict(changed=changed, files=files, seen=seen, already_direct=already_direct)
+
+
 def main():
     undo = '--undo' in sys.argv
     # --redo: --undo and then the conversion, in memory, writing only the files whose final text differs. A new hook
@@ -110,26 +140,13 @@ def main():
     files = 0
     seen = 0
     already_direct = 0
-    for f in sorted(os.listdir(gen)):
-        if not re.match(r'\w+_recomp\.\d+\.cpp$', f):  # sa2-nx: <project>_recomp.N.cpp
-            continue
-        path = os.path.join(gen, f)
-        text = open(path, encoding='utf-8').read()
-        seen += 1
-        already_direct += len(direct.findall(text))
-        if undo:
-            new_value, n = direct.subn(lambda m: 'sub_%s(ctx, base);' % m.group(1), text)
-        else:
-            def change(m):
-                return m.group(0) if 'sub_' + m.group(1) in with_hook else '__imp__sub_%s(ctx, base);' % m.group(1)
-            source = direct.sub(lambda m: 'sub_%s(ctx, base);' % m.group(1), text) if redo else text
-            new_value = call.sub(change, source)
-            n = len(call.findall(source)) - len(call.findall(new_value))
-        if new_value != text:
-            files += 1
-            if not dry:
-                open(path, 'w', encoding='utf-8', newline='\n').write(new_value)
-        changed += n
+    names = [f for f in sorted(os.listdir(gen)) if re.match(r'\w+_recomp\.\d+\.cpp$', f)]  # sa2-nx
+    for r in pcg_pool.pmap(functools.partial(_file, gen=gen, undo=undo, redo=redo, dry=dry, with_hook=with_hook),
+                           names):
+        changed += r['changed']
+        files += r['files']
+        seen += r['seen']
+        already_direct += r['already_direct']
     if seen == 0:
         sys.exit('ERROR (post-codegen patch): direct_calls: no *_recomp.N.cpp in %s' % gen)
     if not undo and changed == 0 and already_direct == 0:

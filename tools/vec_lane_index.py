@@ -17,6 +17,9 @@ import glob
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 LANE32 = re.compile(r'([\w.]+)\.u32\[3 - \(\(ea & 0xF\) >> 2\)\]')
 LANE16 = re.compile(r'([\w.]+)\.u16\[7 - \(\(ea & 0xF\) >> 1\)\]')
@@ -36,23 +39,35 @@ MACROS = MARKER + '''
 ''' + END
 
 
+def _file(path, a):
+    n32 = 0
+    n16 = 0
+    changed = 0
+    already = 0
+    text = open(path, encoding='utf-8').read()
+    already += text.count('REX_LANE_U32(') + text.count('REX_LANE_U16(')
+    new, c32 = LANE32.subn(r'REX_LANE_U32(\1, 3 - ((ea & 0xF) >> 2))', text)
+    new, c16 = LANE16.subn(r'REX_LANE_U16(\1, 7 - ((ea & 0xF) >> 1))', new)
+    n32 += c32
+    n16 += c16
+    if new != text:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    return dict(n32=n32, n16=n16, changed=changed, already=already)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp and *_pch.h)')
     ap.add_argument('--check', action='store_true', help='count only, write nothing')
     a = ap.parse_args()
     n32 = n16 = changed = already = 0
-    for path in sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp'))):
-        text = open(path, encoding='utf-8').read()
-        already += text.count('REX_LANE_U32(') + text.count('REX_LANE_U16(')
-        new, c32 = LANE32.subn(r'REX_LANE_U32(\1, 3 - ((ea & 0xF) >> 2))', text)
-        new, c16 = LANE16.subn(r'REX_LANE_U16(\1, 7 - ((ea & 0xF) >> 1))', new)
-        n32 += c32
-        n16 += c16
-        if new != text:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    for r in pcg_pool.pmap(functools.partial(_file, a=a), sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp')))):
+        n32 += r['n32']
+        n16 += r['n16']
+        changed += r['changed']
+        already += r['already']
     pchs = glob.glob(os.path.join(a.gen, '*_pch.h'))
     if len(pchs) != 1:
         sys.exit('ERROR (post-codegen patch): vec_lane_index: no single *_pch.h in %s' % a.gen)

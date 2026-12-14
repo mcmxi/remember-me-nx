@@ -28,6 +28,9 @@ import json
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 MARKER = '// cpu_aggressive: r1 as a local mirror (r1_local.py)'
 MACROS = MARKER + r'''
@@ -145,6 +148,39 @@ def rewrite(body, strict, assumed, stats):
     return out
 
 
+def _guest(guest):
+    if guest is not GUEST:
+        GUEST.update(guest)
+
+
+def _file(f, a, only, strict, assumed, keys):
+    stats = {k: 0 for k in keys}
+    path = os.path.join(a.gen, f)
+    lines = open(path, encoding='utf-8').read().split('\n')
+    new = []
+    i = 0
+    changed = False
+    while i < len(lines):
+        m = HEAD.match(lines[i])
+        if not m:
+            new.append(lines[i])
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j] != '}':
+            j += 1
+        body = lines[i + 1:j]
+        r = None if (only and m.group(1) not in only) else rewrite(body, strict, assumed, stats)
+        new.append(lines[i])
+        new.extend(r if r is not None else body)
+        changed |= r is not None
+        i = j
+    if changed:
+        stats['files'] += 1
+        open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(new))
+    return stats
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True)
@@ -184,30 +220,10 @@ def main():
         i = t.index(anchor)
         t = t[:i] + MACROS + t[i:]
         open(p, 'w', encoding='utf-8', newline='\n').write(t)
-    for f in files:
-        path = os.path.join(a.gen, f)
-        lines = open(path, encoding='utf-8').read().split('\n')
-        new = []
-        i = 0
-        changed = False
-        while i < len(lines):
-            m = HEAD.match(lines[i])
-            if not m:
-                new.append(lines[i])
-                i += 1
-                continue
-            j = i + 1
-            while j < len(lines) and lines[j] != '}':
-                j += 1
-            body = lines[i + 1:j]
-            r = None if (only and m.group(1) not in only) else rewrite(body, strict, assumed, stats)
-            new.append(lines[i])
-            new.extend(r if r is not None else body)
-            changed |= r is not None
-            i = j
-        if changed:
-            stats['files'] += 1
-            open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(new))
+    for r in pcg_pool.pmap(functools.partial(_file, a=a, only=only, strict=strict, assumed=assumed,
+                                             keys=list(stats)), files, init=_guest, initargs=(GUEST,)):
+        for k, v in r.items():
+            stats[k] += v
     print('r1_local: %s' % stats)
 
 

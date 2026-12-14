@@ -40,6 +40,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import leaf_dead_stores as lds  # noqa: E402  (the parser of the guest code and its C++ control flow)
+import functools
+
+import pcg_pool  # noqa: E402
 
 SINGLE_RESULT = {'lfs', 'lfsx', 'lfsu', 'lfsux', 'fadds', 'fsubs', 'fmuls', 'fdivs', 'fsqrts', 'fres', 'fmadds',
                  'fmsubs', 'fnmadds', 'fnmsubs', 'frsp'}
@@ -193,6 +196,118 @@ def analyse(lines):
     return nodes, guest, chunk_lines, state
 
 
+def _hooks(names):
+    lds.MID_ASM_HOOKS = names
+
+
+def _file(path, a):
+    counts = collections.Counter()
+    changed = 0
+    already = 0
+    original = open(path, encoding='utf-8').read()
+    already += sum(original.count(m + '(') for m in ('REX_FADDS', 'REX_FSUBS', 'REX_FMULS', 'REX_FDIVS',
+                                                       'REX_FSQRTS', 'REX_FRSP_SINGLE'))
+    # Every earlier rewrite back to the generator's form first, then the analysis of this run decides again (a
+    # changed tree, e.g. a new hook or an inline call, can withdraw a proof).
+    text = UNDO_BINARY.sub(lambda m: '\t%s.f64 = double(float(%s.f64 %s %s.f64));' % (
+        m.group(1), m.group(3), UNMACRO[m.group(2)], m.group(4)), original)
+    text = UNDO_SQRT.sub(r'\t\1.f64 = double(float(sqrt(\2.f64)));', text)
+    text = UNDO_FRSP.sub(r'\t\1.f64 = double(float(\2.f64));', text)
+    text = UNDO_KNOWN.sub(lambda m: '\t%s.f64 = rex::ppc::%sSingleAnyMode(%s.f64, %s.f64);' % (
+        m.group(1), m.group(2).capitalize(), m.group(3), m.group(4)), text)
+    text = UNDO_FRSP_ANY.sub(r'\t\1.f64 = rex::ppc::RoundToSingleAnyMode(\2.f64);', text)
+    # blur-nx (2026-11-13, M-24): the generator's form (fma_single.py runs after this step and makes REX_FMADDS)
+    text = UNDO_FUSED.sub(lambda m: '\t%s.f64 = double(float(%sstd::fma(%s, %s, %s)));' % (
+        m.group(1), '-' if m.group(2) else '', m.group(3), m.group(4), m.group(5)), text)
+    text = UNDO_CMP.sub(r'\trex::ppc::CompareAnyMode(\1, \2.f64, \3.f64);', text)
+    lines = text.split('\n')
+    i = 0
+    edits = {}
+    while i < len(lines):
+        m = lds.HEAD.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j] != '}':
+            j += 1
+        body = lines[i + 1:j]
+        if not any(l.startswith(WANTED) for l in body):
+            i = j + 1
+            continue                  # no single operation to rewrite: no analysis (most functions)
+        nodes, guest, chunk_lines, state = analyse(body)
+        for k, (mn, ops) in enumerate(guest):
+            base = mn.rstrip('.')
+            if base not in OPS and base not in ('fsqrts', 'frsp', 'fcmpu', 'fcmpo') and base not in FUSED:
+                continue
+            parts = [o.strip() for o in ops.split(',')]
+            sources = [freg(p) for p in parts[1:]]
+            if base in FUSED and len(sources) != 3:
+                continue
+            counts[base + ' seen'] += 1
+            if None in sources or not all((state[k] >> s) & 1 for s in sources):
+                continue
+            for line_no in chunk_lines[k]:
+                line = body[line_no]
+                if base in FUSED:  # blur-nx (2026-11-13, M-24)
+                    g = FUSED_GEN.match(line)
+                    if g:
+                        call = 'REX_FMADDS_KNOWN(%s, %s, %s)' % (g.group(3), g.group(4), g.group(5))
+                        edits[i + 1 + line_no] = '\t%s.f64 = %s;' % (g.group(1),
+                                                                      '(-%s)' % call if g.group(2) else call)
+                        counts['fused'] += 1
+                        continue
+                    f = FUSED_MACRO.match(line)
+                    if f and bool(f.group(2)) == bool(f.group(6)):
+                        call = 'REX_FMADDS_KNOWN(%s, %s, %s)' % (f.group(3), f.group(4), f.group(5))
+                        edits[i + 1 + line_no] = '\t%s.f64 = %s;' % (f.group(1),
+                                                                      '(-%s)' % call if f.group(2) else call)
+                        counts['fused'] += 1
+                    continue
+                if base in ('fcmpu', 'fcmpo'):
+                    c = ANY_CMP.match(line)
+                    if c:
+                        edits[i + 1 + line_no] = '\tREX_COMPARE_SINGLES(%s, %s.f64, %s.f64);' % (
+                            c.group(1), c.group(2), c.group(3))
+                        counts['any ' + base] += 1
+                    continue
+                if base in OPS:
+                    b = BINARY.match(line)
+                    if b and b.group(3) == OPS[base]:
+                        edits[i + 1 + line_no] = '\t%s.f64 = %s(%s.f64, %s.f64);' % (
+                            b.group(1), MACRO[b.group(3)], b.group(2), b.group(4))
+                        counts[base] += 1
+                    a_ = ANY_BINARY.match(line)
+                    if a_ and a_.group(2) == ANY_OPS[base]:
+                        edits[i + 1 + line_no] = '\t%s.f64 = %s(%s.f64, %s.f64);' % (
+                            a_.group(1), KNOWN_MACRO[a_.group(2)], a_.group(3), a_.group(4))
+                        counts['any ' + base] += 1
+                elif base == 'fsqrts':
+                    s = SQRT.match(line)
+                    if s:
+                        edits[i + 1 + line_no] = '\t%s.f64 = REX_FSQRTS(%s.f64);' % (s.group(1), s.group(2))
+                        counts[base] += 1
+                else:
+                    r = FRSP.match(line)
+                    if r:
+                        edits[i + 1 + line_no] = '\t%s.f64 = REX_FRSP_SINGLE(%s.f64);' % (r.group(1), r.group(2))
+                        counts[base] += 1
+                    r = ANY_FRSP.match(line)
+                    if r:
+                        edits[i + 1 + line_no] = '\t%s.f64 = REX_FRSP_SINGLE_ANY(%s.f64);' % (
+                            r.group(1), r.group(2))
+                        counts['any ' + base] += 1
+        i = j + 1
+    for k, new in edits.items():
+        lines[k] = new
+    new_text = '\n'.join(lines)
+    if new_text != original:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write(new_text)
+    return counts, changed, already
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True)
@@ -202,108 +317,12 @@ def main():
     counts = collections.Counter()
     changed = 0
     already = 0
-    for path in files:
-        original = open(path, encoding='utf-8').read()
-        already += sum(original.count(m + '(') for m in ('REX_FADDS', 'REX_FSUBS', 'REX_FMULS', 'REX_FDIVS',
-                                                           'REX_FSQRTS', 'REX_FRSP_SINGLE'))
-        # Every earlier rewrite back to the generator's form first, then the analysis of this run decides again (a
-        # changed tree, e.g. a new hook or an inline call, can withdraw a proof).
-        text = UNDO_BINARY.sub(lambda m: '\t%s.f64 = double(float(%s.f64 %s %s.f64));' % (
-            m.group(1), m.group(3), UNMACRO[m.group(2)], m.group(4)), original)
-        text = UNDO_SQRT.sub(r'\t\1.f64 = double(float(sqrt(\2.f64)));', text)
-        text = UNDO_FRSP.sub(r'\t\1.f64 = double(float(\2.f64));', text)
-        text = UNDO_KNOWN.sub(lambda m: '\t%s.f64 = rex::ppc::%sSingleAnyMode(%s.f64, %s.f64);' % (
-            m.group(1), m.group(2).capitalize(), m.group(3), m.group(4)), text)
-        text = UNDO_FRSP_ANY.sub(r'\t\1.f64 = rex::ppc::RoundToSingleAnyMode(\2.f64);', text)
-        # blur-nx (2026-11-13, M-24): the generator's form (fma_single.py runs after this step and makes REX_FMADDS)
-        text = UNDO_FUSED.sub(lambda m: '\t%s.f64 = double(float(%sstd::fma(%s, %s, %s)));' % (
-            m.group(1), '-' if m.group(2) else '', m.group(3), m.group(4), m.group(5)), text)
-        text = UNDO_CMP.sub(r'\trex::ppc::CompareAnyMode(\1, \2.f64, \3.f64);', text)
-        lines = text.split('\n')
-        i = 0
-        edits = {}
-        while i < len(lines):
-            m = lds.HEAD.match(lines[i])
-            if not m:
-                i += 1
-                continue
-            j = i + 1
-            while j < len(lines) and lines[j] != '}':
-                j += 1
-            body = lines[i + 1:j]
-            if not any(l.startswith(WANTED) for l in body):
-                i = j + 1
-                continue                  # no single operation to rewrite: no analysis (most functions)
-            nodes, guest, chunk_lines, state = analyse(body)
-            for k, (mn, ops) in enumerate(guest):
-                base = mn.rstrip('.')
-                if base not in OPS and base not in ('fsqrts', 'frsp', 'fcmpu', 'fcmpo') and base not in FUSED:
-                    continue
-                parts = [o.strip() for o in ops.split(',')]
-                sources = [freg(p) for p in parts[1:]]
-                if base in FUSED and len(sources) != 3:
-                    continue
-                counts[base + ' seen'] += 1
-                if None in sources or not all((state[k] >> s) & 1 for s in sources):
-                    continue
-                for line_no in chunk_lines[k]:
-                    line = body[line_no]
-                    if base in FUSED:  # blur-nx (2026-11-13, M-24)
-                        g = FUSED_GEN.match(line)
-                        if g:
-                            call = 'REX_FMADDS_KNOWN(%s, %s, %s)' % (g.group(3), g.group(4), g.group(5))
-                            edits[i + 1 + line_no] = '\t%s.f64 = %s;' % (g.group(1),
-                                                                          '(-%s)' % call if g.group(2) else call)
-                            counts['fused'] += 1
-                            continue
-                        f = FUSED_MACRO.match(line)
-                        if f and bool(f.group(2)) == bool(f.group(6)):
-                            call = 'REX_FMADDS_KNOWN(%s, %s, %s)' % (f.group(3), f.group(4), f.group(5))
-                            edits[i + 1 + line_no] = '\t%s.f64 = %s;' % (f.group(1),
-                                                                          '(-%s)' % call if f.group(2) else call)
-                            counts['fused'] += 1
-                        continue
-                    if base in ('fcmpu', 'fcmpo'):
-                        c = ANY_CMP.match(line)
-                        if c:
-                            edits[i + 1 + line_no] = '\tREX_COMPARE_SINGLES(%s, %s.f64, %s.f64);' % (
-                                c.group(1), c.group(2), c.group(3))
-                            counts['any ' + base] += 1
-                        continue
-                    if base in OPS:
-                        b = BINARY.match(line)
-                        if b and b.group(3) == OPS[base]:
-                            edits[i + 1 + line_no] = '\t%s.f64 = %s(%s.f64, %s.f64);' % (
-                                b.group(1), MACRO[b.group(3)], b.group(2), b.group(4))
-                            counts[base] += 1
-                        a_ = ANY_BINARY.match(line)
-                        if a_ and a_.group(2) == ANY_OPS[base]:
-                            edits[i + 1 + line_no] = '\t%s.f64 = %s(%s.f64, %s.f64);' % (
-                                a_.group(1), KNOWN_MACRO[a_.group(2)], a_.group(3), a_.group(4))
-                            counts['any ' + base] += 1
-                    elif base == 'fsqrts':
-                        s = SQRT.match(line)
-                        if s:
-                            edits[i + 1 + line_no] = '\t%s.f64 = REX_FSQRTS(%s.f64);' % (s.group(1), s.group(2))
-                            counts[base] += 1
-                    else:
-                        r = FRSP.match(line)
-                        if r:
-                            edits[i + 1 + line_no] = '\t%s.f64 = REX_FRSP_SINGLE(%s.f64);' % (r.group(1), r.group(2))
-                            counts[base] += 1
-                        r = ANY_FRSP.match(line)
-                        if r:
-                            edits[i + 1 + line_no] = '\t%s.f64 = REX_FRSP_SINGLE_ANY(%s.f64);' % (
-                                r.group(1), r.group(2))
-                            counts['any ' + base] += 1
-            i = j + 1
-        for k, new in edits.items():
-            lines[k] = new
-        new_text = '\n'.join(lines)
-        if new_text != original:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write(new_text)
+    lds.load_mid_asm_hooks()  # what parse_function would load itself, once for all workers
+    for c, n, k in pcg_pool.pmap(functools.partial(_file, a=a), files, init=_hooks,
+                                 initargs=(lds.MID_ASM_HOOKS,)):
+        counts.update(c)
+        changed += n
+        already += k
     pchs = glob.glob(os.path.join(a.gen, '*_pch.h'))
     if len(pchs) != 1:
         sys.exit('ERROR (post-codegen patch): single_floats: no single *_pch.h in %s' % a.gen)

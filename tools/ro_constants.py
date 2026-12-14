@@ -37,6 +37,9 @@ import os
 import re
 import struct
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 FUNC = re.compile(r'^DEFINE_REX_FUNC\((\w+)\) \{$')
 LABEL = re.compile(r'^loc_[0-9A-Fa-f]+:')
@@ -154,6 +157,136 @@ RO_USE = re.compile(r'REX_RO_(U8|U16|U32|U64)\(0x([0-9A-Fa-f]{8}), 0x[0-9A-Fa-f]
 RO_VECTOR = re.compile(r'REX_RO_V128\(0x([0-9A-Fa-f]{8}), ')
 
 
+_IMAGE = b''
+
+
+def _load_image(path):
+    global _IMAGE
+    _IMAGE = open(path, 'rb').read()
+
+
+def _file(f, a, records, ranges, base):
+    image = _IMAGE
+    stats = dict(floats=0, doubles=0, ints=0, vectors=0, already=0, changed=0, records=0)
+
+    def on_record(address, size):
+        return any(((address + k) & ~3) in records for k in range(size))
+
+    def constant(address, size):
+        address &= 0xFFFFFFFF
+        if on_record(address, size):
+            return None
+        for start, end in ranges:
+            if start <= address and address + size <= end:
+                return address, int.from_bytes(image[address - base:address - base + size], 'big')
+        return None
+
+    def unfold(m):
+        if not on_record(int(m.group(2), 16), SIZE[m.group(1)]):
+            return m.group(0)
+        stats['records'] += 1
+        return 'REX_LOAD_%s(0x%s)' % (m.group(1), m.group(2))
+
+    path = os.path.join(a.gen, f)
+    lines = open(path, encoding='utf-8').read().split('\n')
+    known = {}
+    ea = None  # the address `ea` holds, when both registers of an lvx were known
+    dirty = False
+    for i, line in enumerate(lines):
+        if not line.startswith('\t'):
+            known.clear()  # a label, a function's first or last line
+            ea = None
+            continue
+        if line.startswith('\t//'):
+            continue
+        if records and 'REX_RO_' in line:
+            # A tree folded before --xex existed: a load of an import record goes back to a load.
+            new = RO_USE.sub(unfold, line)
+            m = RO_VECTOR.search(new)
+            if m and on_record(int(m.group(1), 16), 16):
+                sys.exit('ERROR (post-codegen patch): ro_constants: a folded vector load at %s covers an import '
+                         'record (%s): regenerate the code' % (m.group(1), f))
+            if new != line:
+                lines[i] = line = new
+                dirty = True
+        if 'REX_RO_U' in line or 'REX_RO_V128' in line:
+            stats['already'] += 1
+        if line.startswith('\tea = '):
+            m = EA_SUM.match(line)
+            if m and m.group(1) in known and m.group(2) in known:
+                ea = (known[m.group(1)] + known[m.group(2)]) & 0xFFFFFFF0
+            else:
+                m = EA_ONE.match(line)
+                ea = known[m.group(1)] & 0xFFFFFFF0 if m and m.group(1) in known else None
+            continue
+        if ea is not None and VECTOR in line:
+            c = constant(ea, 16)
+            if c:
+                lines[i] = line.replace(VECTOR, 'REX_RO_V128(0x%08X, 0x%016Xull, 0x%016Xull)' %
+                                        (c[0], c[1] >> 64, c[1] & 0xFFFFFFFFFFFFFFFF))
+                stats['vectors'] += 1
+                dirty = True
+                line = lines[i]
+        m = CONST.match(line)
+        if m:
+            known[m.group(1)] = int(m.group(2))
+            continue
+        m = ADDI.match(line)
+        if m and m.group(2) in known:
+            known[m.group(1)] = known[m.group(2)] + int(m.group(3))
+            continue
+        m = ORI.match(line)
+        if m and m.group(2) in known:
+            known[m.group(1)] = known[m.group(2)] | int(m.group(3))
+            continue
+        if STRUCTURED.search(line):
+            known.clear()
+            ea = None
+            continue
+        m = FLOAT.match(line)
+        if m and m.group(2) in known and i + 1 < len(lines) and FLOAT_USE.search(lines[i + 1]):
+            c = constant(known[m.group(2)] + int(m.group(3)), 4)
+            if c:
+                lines[i] = '\t%s.u32 = REX_RO_U32(0x%08X, 0x%08X);' % (m.group(1), c[0], c[1])
+                stats['floats'] += 1
+                dirty = True
+            continue
+        m = DOUBLE.match(line)
+        if m and m.group(2) in known:
+            c = constant(known[m.group(2)] + int(m.group(3)), 8)
+            if c:
+                lines[i] = '\t%s.u64 = REX_RO_U64(0x%08X, 0x%016Xull);' % (m.group(1), c[0], c[1])
+                stats['doubles'] += 1
+                dirty = True
+            continue
+        m = INT.match(line)
+        if m and not a.no_ints and m.group(3) in known:
+            c = constant(known[m.group(3)] + int(m.group(4)), SIZE[m.group(2)])
+            if c:
+                lines[i] = '\t%s.u64 = REX_RO_%s(0x%08X, 0x%X%s);' % (
+                    m.group(1), m.group(2), c[0], c[1], 'ull' if m.group(2) == 'U64' else 'u')
+                known[m.group(1)] = c[1]  # the register now holds a known value too
+                stats['ints'] += 1
+                dirty = True
+                continue
+        # Anything else: forget every register this statement may write (an assignment to it, or a mention
+        # of the whole register), and after a call the registers that live in ctx.
+        for mm in MENTION.finditer(line):
+            if mm.group(1) in known and (mm.group(3) or not mm.group(2)):
+                del known[mm.group(1)]
+        if 'REX_LR_READ(' in line:
+            for name in re.findall(r'REX_LR_READ\((' + REGNAME + r')\)', line):
+                known.pop(name, None)
+        if CALL.search(line):
+            for name in [k for k in known if k.startswith('ctx.')]:
+                del known[name]
+    if dirty:
+        stats['changed'] += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
+    return stats
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp and *_pch.h)')
@@ -183,121 +316,12 @@ def main():
     if not m or not s or int(m.group(1), 16) != base or int(s.group(1), 16) != len(image) or not ranges:
         sys.exit('ERROR (post-codegen patch): ro_constants: %s is not the image this code was generated from' % a.image)
 
-    def constant(address, size):
-        address &= 0xFFFFFFFF
-        if on_record(address, size):
-            return None
-        for start, end in ranges:
-            if start <= address and address + size <= end:
-                return address, int.from_bytes(image[address - base:address - base + size], 'big')
-        return None
-
     stats = dict(floats=0, doubles=0, ints=0, vectors=0, already=0, changed=0, records=0)
 
-    def unfold(m):
-        if not on_record(int(m.group(2), 16), SIZE[m.group(1)]):
-            return m.group(0)
-        stats['records'] += 1
-        return 'REX_LOAD_%s(0x%s)' % (m.group(1), m.group(2))
-
-    for f in files:
-        path = os.path.join(a.gen, f)
-        lines = open(path, encoding='utf-8').read().split('\n')
-        known = {}
-        ea = None  # the address `ea` holds, when both registers of an lvx were known
-        dirty = False
-        for i, line in enumerate(lines):
-            if not line.startswith('\t'):
-                known.clear()  # a label, a function's first or last line
-                ea = None
-                continue
-            if line.startswith('\t//'):
-                continue
-            if records and 'REX_RO_' in line:
-                # A tree folded before --xex existed: a load of an import record goes back to a load.
-                new = RO_USE.sub(unfold, line)
-                m = RO_VECTOR.search(new)
-                if m and on_record(int(m.group(1), 16), 16):
-                    sys.exit('ERROR (post-codegen patch): ro_constants: a folded vector load at %s covers an import '
-                             'record (%s): regenerate the code' % (m.group(1), f))
-                if new != line:
-                    lines[i] = line = new
-                    dirty = True
-            if 'REX_RO_U' in line or 'REX_RO_V128' in line:
-                stats['already'] += 1
-            if line.startswith('\tea = '):
-                m = EA_SUM.match(line)
-                if m and m.group(1) in known and m.group(2) in known:
-                    ea = (known[m.group(1)] + known[m.group(2)]) & 0xFFFFFFF0
-                else:
-                    m = EA_ONE.match(line)
-                    ea = known[m.group(1)] & 0xFFFFFFF0 if m and m.group(1) in known else None
-                continue
-            if ea is not None and VECTOR in line:
-                c = constant(ea, 16)
-                if c:
-                    lines[i] = line.replace(VECTOR, 'REX_RO_V128(0x%08X, 0x%016Xull, 0x%016Xull)' %
-                                            (c[0], c[1] >> 64, c[1] & 0xFFFFFFFFFFFFFFFF))
-                    stats['vectors'] += 1
-                    dirty = True
-                    line = lines[i]
-            m = CONST.match(line)
-            if m:
-                known[m.group(1)] = int(m.group(2))
-                continue
-            m = ADDI.match(line)
-            if m and m.group(2) in known:
-                known[m.group(1)] = known[m.group(2)] + int(m.group(3))
-                continue
-            m = ORI.match(line)
-            if m and m.group(2) in known:
-                known[m.group(1)] = known[m.group(2)] | int(m.group(3))
-                continue
-            if STRUCTURED.search(line):
-                known.clear()
-                ea = None
-                continue
-            m = FLOAT.match(line)
-            if m and m.group(2) in known and i + 1 < len(lines) and FLOAT_USE.search(lines[i + 1]):
-                c = constant(known[m.group(2)] + int(m.group(3)), 4)
-                if c:
-                    lines[i] = '\t%s.u32 = REX_RO_U32(0x%08X, 0x%08X);' % (m.group(1), c[0], c[1])
-                    stats['floats'] += 1
-                    dirty = True
-                continue
-            m = DOUBLE.match(line)
-            if m and m.group(2) in known:
-                c = constant(known[m.group(2)] + int(m.group(3)), 8)
-                if c:
-                    lines[i] = '\t%s.u64 = REX_RO_U64(0x%08X, 0x%016Xull);' % (m.group(1), c[0], c[1])
-                    stats['doubles'] += 1
-                    dirty = True
-                continue
-            m = INT.match(line)
-            if m and not a.no_ints and m.group(3) in known:
-                c = constant(known[m.group(3)] + int(m.group(4)), SIZE[m.group(2)])
-                if c:
-                    lines[i] = '\t%s.u64 = REX_RO_%s(0x%08X, 0x%X%s);' % (
-                        m.group(1), m.group(2), c[0], c[1], 'ull' if m.group(2) == 'U64' else 'u')
-                    known[m.group(1)] = c[1]  # the register now holds a known value too
-                    stats['ints'] += 1
-                    dirty = True
-                    continue
-            # Anything else: forget every register this statement may write (an assignment to it, or a mention
-            # of the whole register), and after a call the registers that live in ctx.
-            for mm in MENTION.finditer(line):
-                if mm.group(1) in known and (mm.group(3) or not mm.group(2)):
-                    del known[mm.group(1)]
-            if 'REX_LR_READ(' in line:
-                for name in re.findall(r'REX_LR_READ\((' + REGNAME + r')\)', line):
-                    known.pop(name, None)
-            if CALL.search(line):
-                for name in [k for k in known if k.startswith('ctx.')]:
-                    del known[name]
-        if dirty:
-            stats['changed'] += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines))
+    for r in pcg_pool.pmap(functools.partial(_file, a=a, records=records, ranges=ranges, base=base), files,
+                           init=_load_image, initargs=(a.image,)):
+        for k, v in r.items():
+            stats[k] += v
     anchor = '#define REX_MEMORY_SIZE'
     if MARKER not in pch or MARKER_V not in pch:
         if anchor not in pch:

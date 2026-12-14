@@ -304,9 +304,9 @@ def chunks_of(lines):
     """Per guest instruction (in parse_function's order): (mnemonic, [(line index, stripped text)])."""
     out = []
     for k, line in enumerate(lines):
-        if lds.LABEL.match(line):
+        if line.startswith('loc_') and lds.LABEL.match(line):
             continue
-        m = lds.COMMENT.match(line)
+        m = line.startswith('\t// ') and lds.COMMENT.match(line)
         if m:
             out.append((m.group(1), []))
             continue

@@ -32,6 +32,9 @@ import glob
 import os
 import re
 import sys
+import functools
+
+import pcg_pool  # noqa: E402
 
 R1 = re.compile(r'(?<![\w.])(?:ctx\.r1|r1l|l_r1|ll_r1|r1)\.[us](?:32|64)\b')
 # blur-nx (2026-11-13, M-23): and tools/float_loads.py's single stores from the vector unit (REX_STORE_(D_)F32ANY).
@@ -253,6 +256,23 @@ def files(gen):
             sorted(glob.glob(os.path.join(gen, 'hot', 'n_*.h'))))
 
 
+def _file(path, a, keys):
+    counts = {k: 0 for k in keys}
+    changed = 0
+    text = open(path, encoding='utf-8').read()
+    base = restore_text(text)
+    if a.restore:
+        new = base
+    else:
+        lines = base.split('\n')
+        new = '\n'.join(apply_line(lines, k, counts) for k in range(len(lines)))
+    if new != text:
+        changed += 1
+        if not a.check:
+            open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    return counts, changed
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True, help='generated folder (*_recomp.N.cpp, hot/ and *_pch.h)')
@@ -262,18 +282,10 @@ def main():
     counts = {k: 0 for k in ('REX_STORE_D', 'REX_STORE', 'REX_STVLX', 'REX_STVRX', 'REX_MM_STORE', 'BANJO_HOT',
                              'vector', 'dcbz', 'cas', 'stack')}
     changed = 0
-    for path in files(a.gen):
-        text = open(path, encoding='utf-8').read()
-        base = restore_text(text)
-        if a.restore:
-            new = base
-        else:
-            lines = base.split('\n')
-            new = '\n'.join(apply_line(lines, k, counts) for k in range(len(lines)))
-        if new != text:
-            changed += 1
-            if not a.check:
-                open(path, 'w', encoding='utf-8', newline='\n').write(new)
+    for c, n in pcg_pool.pmap(functools.partial(_file, a=a, keys=list(counts)), files(a.gen)):
+        for k, v in c.items():
+            counts[k] += v
+        changed += n
     pchs = glob.glob(os.path.join(a.gen, '*_pch.h'))
     if len(pchs) != 1:
         sys.exit('ERROR (post-codegen patch): store_cards: no single *_pch.h in %s' % a.gen)
