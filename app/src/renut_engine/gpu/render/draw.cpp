@@ -547,6 +547,18 @@ REXCVAR_DEFINE_BOOL(banjo_renut_lazy_resolve_mips, true, "Banjo/Enhancements",
                     "(docked) made when a draw first samples it, not after "
                     "every resolve into it. Same pixels")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): PushFloatConstants below.
+REXCVAR_DEFINE_BOOL(deadpool_push_constants_gpu_valid, true, "Banjo/Enhancements",
+                    "deadpool-nx (exact; deko3d pushed constants): the model keeps which registers the pushed buffer "
+                    "still holds (gpu_valid) apart from those known to be the device's (valid), so a register a replay "
+                    "made unsure is compared, not pushed again; a draw with nothing to push returns at once; a group is "
+                    "compared with NEON; only the groups with a literal owner clear their owners. false: the base's "
+                    "path (banjo_deko3d_push_constants_verify checks either)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+inline bool GpuValidOn() {
+  static const bool on = REXCVAR_GET(deadpool_push_constants_gpu_valid);
+  return on;
+}
 // banjo-nx (2026-10-28): NOT slower after all. night_gpu4's +2.4 / +1.7 ms were
 // 15 s samples inside the noise (A/B 1, a no-op on the Switch, measured +1.8 /
 // +1.3 ms in night_gpu5's first run). night_gpu5's check (four-core, 30 s
@@ -1042,6 +1054,11 @@ struct ConstantUpload {
   // pushed uniform buffer that hold 'literals''s literal values (cleared where
   // a group update overwrites one).
   u32 literal_regs[8] = {};
+  // deadpool-nx (deadpool_push_constants_gpu_valid; pushed models only, untouched with the key off): the registers whose
+  // bytes in the pushed buffer are 'bytes' (set by a group's push, cleared by a literal over it), and the groups with a
+  // lit_owner set.
+  u32 gpu_valid[8] = {};
+  uint64_t lit_owner_groups = 0;
   u8 bytes[256 * 16]; // their guest (big-endian) bytes
   // banjo-nx (2026-10-27, render thread night, A/B 34): per register of the
   // pushed buffer, the shader whose literal value it holds (set by its literal
@@ -4292,6 +4309,44 @@ u32 GroupRegisters(const u32 used[8], u32 group) {
   return (used[group / 8] >> (group % 8 * 4)) & 0xFu;
 }
 
+// Whether the selected registers (bits 0-3) of a 64-byte group differ: the base's loop, and deadpool-nx's NEON form
+// (deadpool_push_constants_gpu_valid: the same answer, without a branch a register).
+[[gnu::always_inline]] inline bool ConstantGroupDiffersPlain(const u8 *cached, const u8 *guest, u32 registers) {
+  uint64_t diff = 0;
+  for (u32 i = 0; i < 4; ++i) {
+    if (!((registers >> i) & 1))
+      continue;
+    uint64_t a[2], b[2];
+    std::memcpy(a, cached + i * 16, 16);
+    std::memcpy(b, guest + i * 16, 16);
+    diff |= (a[0] ^ b[0]) | (a[1] ^ b[1]);
+  }
+  return diff != 0;
+}
+[[gnu::always_inline]] inline bool ConstantGroupDiffers(const u8 *cached, const u8 *guest, u32 registers) {
+#if defined(__aarch64__)
+  if (!registers)
+    return false;
+  if (registers == 0xFu)
+    return banjo::renut_gpu::Line64Differs(cached, guest, true);
+  if ((registers & (registers - 1)) == 0) {
+    const u32 off = u32(std::countr_zero(registers)) * 16;
+    const uint8x16_t d = veorq_u8(vld1q_u8(cached + off), vld1q_u8(guest + off));
+    return vmaxvq_u32(vreinterpretq_u32_u8(d)) != 0;
+  }
+  const uint8x16x4_t a = vld1q_u8_x4(cached);
+  const uint8x16x4_t b = vld1q_u8_x4(guest);
+  const uint32x4_t sel = vtstq_u32(vdupq_n_u32(registers), uint32x4_t{1u, 2u, 4u, 8u});
+  const uint32x4_t d0 = vandq_u32(vreinterpretq_u32_u8(veorq_u8(a.val[0], b.val[0])), vdupq_laneq_u32(sel, 0));
+  const uint32x4_t d1 = vandq_u32(vreinterpretq_u32_u8(veorq_u8(a.val[1], b.val[1])), vdupq_laneq_u32(sel, 1));
+  const uint32x4_t d2 = vandq_u32(vreinterpretq_u32_u8(veorq_u8(a.val[2], b.val[2])), vdupq_laneq_u32(sel, 2));
+  const uint32x4_t d3 = vandq_u32(vreinterpretq_u32_u8(veorq_u8(a.val[3], b.val[3])), vdupq_laneq_u32(sel, 3));
+  return vmaxvq_u32(vorrq_u32(vorrq_u32(d0, d1), vorrq_u32(d2, d3))) != 0;
+#else
+  return ConstantGroupDiffersPlain(cached, guest, registers);
+#endif
+}
+
 // The registers a shader reads ('used', ShaderCacheEntry::floatConstants) as a
 // little-endian upload of all 256, reusing the last upload on this command list
 // when it holds them with the same bytes. Only the groups holding a register
@@ -4561,8 +4616,9 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
   // check cost more than the pushes it saved).
   static const bool literals_resident =
       REXCVAR_GET(banjo_renut_literals_resident);
+  const bool gv = GpuValidOn(); // deadpool-nx (deadpool_push_constants_gpu_valid)
   if (literals_resident && literals && last.literals != literals &&
-      summary.literal_runs &&
+      (!gv || last.lit_owner_groups) && summary.literal_runs &&
       banjo::renut_gpu::g_ab_off_plain != 34) {
     const auto *lr = static_cast<const LiteralRuns *>(summary.literal_runs);
     bool resident = !lr->runs().empty();
@@ -4603,6 +4659,25 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
     need[w] = used[w] & ~(own_literals ? own_literals[w] : 0u) & ~last.valid[w];
   const uint64_t unheld = RegisterGroups(need);
   const bool all_held = tracked && (dirty & summary.groups) == 0 && unheld == 0;
+  // deadpool-nx (2026-11-17, deadpool_push_constants_gpu_valid): nothing to push and no literal to put back: the replay's
+  // bookkeeping alone, as the block at the end does it with push == 0 (the dirty groups hold none of this shader's
+  // registers, so its '| used' keeps nothing). Not in the verify form, which checks the model at the end.
+  if (gv && all_held && (!literals || last.literals == literals) && !banjo::renut_gpu::PushConstantsVerifyOn()) {
+    for (uint64_t u = dirty; u;) {
+      const u32 word = u32(std::countl_zero(u)) >> 3;
+      const u32 byte = u32(u >> (56 - word * 8)) & 0xFFu;
+      last.valid[word] &= ~kGroupByteRegisters[byte];
+      u &= ~(uint64_t(0xFF) << (56 - word * 8));
+    }
+    *constants.dirty = 0;
+    banjo::renut_gpu::CountPushedConstants(0, 0);
+    if (DiagPushOn()) [[unlikely]] {
+      const bool vs_stage = ubo == g_pushed_buffers.address;
+      if (vs_stage && g_diag_draw_no_ps)
+        g_diag_push_float[3] += uint64_t(std::popcount(summary.groups)) * kConstantGroupBytes;
+    }
+    return;
+  }
   for (uint64_t check = all_held ? 0 : summary.groups & (unheld | dirty); check;
        check &= check - 1) {
     const u32 bit = u32(std::countr_zero(check));
@@ -4611,6 +4686,29 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
         own_literals ? (own_literals[group / 8] >> (group % 8 * 4)) & 0xFu : 0u;
     const u32 registers = GroupRegisters(used, group) & ~lits;
     const u32 held = (last.valid[group / 8] >> (group % 8 * 4)) & 0xFu;
+    if (gv) {
+      // deadpool-nx (deadpool_push_constants_gpu_valid): a register the pushed buffer does not hold is pushed; one it
+      // holds that 'valid' lost (a replay may have written it since) is compared with the device, and valid again when
+      // the same.
+      if (!registers)
+        continue;
+      const u32 gpu_held = (last.gpu_valid[group / 8] >> (group % 8 * 4)) & 0xFu;
+      if (registers & ~gpu_held) {
+        push |= uint64_t(1) << bit;
+        continue;
+      }
+      if (!(registers & ~held) && !((dirty >> bit) & 1))
+        continue; // valid, and the replay has not written it since
+      const bool differs =
+          ConstantGroupDiffers(last.bytes + group * kConstantGroupBytes, constants.Register(group * 4), registers);
+      ++g_const_compared;
+      g_const_same += !differs;
+      if (differs)
+        push |= uint64_t(1) << bit;
+      else
+        last.valid[group / 8] |= registers << (group % 8 * 4);
+      continue;
+    }
     if (registers & ~held) {
       push |= uint64_t(1) << bit;
       continue;
@@ -4654,9 +4752,18 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
           reinterpret_cast<u8 *>(lanes + k * (kConstantGroupBytes / 4)),
           nan_flush);
       last.valid[group / 8] |= 0xFu << (group % 8 * 4);
-      for (u32 q = 0; q < 4; ++q)
-        last.lit_owner[group * 4 + q] =
-            nullptr; // banjo-nx (2026-10-27): the device's bytes now
+      if (gv) { // deadpool-nx (deadpool_push_constants_gpu_valid)
+        last.gpu_valid[group / 8] |= 0xFu << (group % 8 * 4);
+        if ((last.lit_owner_groups >> group) & 1) {
+          for (u32 q = 0; q < 4; ++q)
+            last.lit_owner[group * 4 + q] = nullptr; // banjo-nx (2026-10-27): the device's bytes now
+          last.lit_owner_groups &= ~(uint64_t(1) << group);
+        }
+      } else {
+        for (u32 q = 0; q < 4; ++q)
+          last.lit_owner[group * 4 + q] =
+              nullptr; // banjo-nx (2026-10-27): the device's bytes now
+      }
       const u32 lits = (last.literal_regs[group / 8] >> (group % 8 * 4)) & 0xFu;
       if (lits) {
         overwrote_literal = true;
@@ -4691,11 +4798,16 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
                                  run.first * 16, lr->values() + run.value_word,
                                  run.count * 16);
         pushed_bytes += run.count * 16;
-        for (u32 k = 0; k < run.count && run.first + k < 256; ++k)
+        for (u32 k = 0; k < run.count && run.first + k < 256; ++k) {
           last.lit_owner[run.first + k] = literals; // banjo-nx (2026-10-27)
+          if (gv)
+            last.lit_owner_groups |= uint64_t(1) << ((run.first + k) / 4); // deadpool-nx
+        }
       }
       for (u32 w = 0; w < 8; ++w) {
         last.valid[w] &= ~lr->mask[w];
+        if (gv)
+          last.gpu_valid[w] &= ~lr->mask[w]; // deadpool-nx: a literal there now
         last.literal_regs[w] |= lr->mask[w];
       }
       last.literals = literals;
@@ -4734,6 +4846,10 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
       last.valid[l.reg / 32] &= ~(1u << (l.reg % 32));
       last.literal_regs[l.reg / 32] |= 1u << (l.reg % 32);
       last.lit_owner[l.reg] = literals; // banjo-nx (2026-10-27)
+      if (gv) { // deadpool-nx
+        last.gpu_valid[l.reg / 32] &= ~(1u << (l.reg % 32));
+        last.lit_owner_groups |= uint64_t(1) << (l.reg / 4);
+      }
     }
     flush_run();
     last.literals = literals;
@@ -4749,10 +4865,19 @@ void PushFloatConstants(plume::RenderCommandList *cmd,
     const uint64_t unsure = (tracked ? dirty : ~uint64_t(0)) & ~push;
     // banjo-nx (2026-10-20, from sa2-nx): with no group unsure (a chain draw
     // whose groups are all clean) the loop changes nothing.
-    for (u32 word = 0; unsure && word < 8; ++word)
-      last.valid[word] &=
-          ~kGroupByteRegisters[u32(unsure >> (56 - word * 8)) & 0xFFu] |
-          used[word];
+    if (gv) { // deadpool-nx (deadpool_push_constants_gpu_valid): only the words with an unsure group
+      for (uint64_t u = unsure; u;) {
+        const u32 word = u32(std::countl_zero(u)) >> 3;
+        const u32 byte = u32(u >> (56 - word * 8)) & 0xFFu;
+        last.valid[word] &= ~kGroupByteRegisters[byte] | used[word];
+        u &= ~(uint64_t(0xFF) << (56 - word * 8));
+      }
+    } else {
+      for (u32 word = 0; unsure && word < 8; ++word)
+        last.valid[word] &=
+            ~kGroupByteRegisters[u32(unsure >> (56 - word * 8)) & 0xFFu] |
+            used[word];
+    }
     last.replay = constants.replay;
     *constants.dirty = 0;
   } else {
