@@ -479,6 +479,19 @@ def build(tools):
          lambda: fingerprint(trees=[os.path.join(RECOMP_SRC, 'XenosRecomp')]), [recomp], translator,
          'first time: a few minutes')
 
+    # 5b. glslangValidator for the PC (app/CMakeLists.txt BANJO_GLSLANG_VALIDATOR: out/glslang/StandAlone); the Switch build
+    # compiles its EDRAM transfer shaders with it. Same flags as tools/build_glslang.bat.
+    glsl_dir = os.path.join(ROOT, 'out', 'glslang')
+    glslang = os.path.join(glsl_dir, 'StandAlone', 'glslangValidator.exe')
+
+    def glslang_build():
+        run([cmake, '-S', os.path.join(ROOT, 'sdk', 'thirdparty', 'glslang'), '-B', glsl_dir, '-G', 'Ninja', *host,
+             '-DCMAKE_BUILD_TYPE=Release', '-DENABLE_OPT=OFF', '-DGLSLANG_TESTS=OFF', '-DENABLE_GLSLANG_BINARIES=ON',
+             '-DENABLE_HLSL=OFF', '-DGLSLANG_ENABLE_INSTALL=OFF', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5'], env)
+        run([cmake, '--build', glsl_dir, '--target', 'glslangValidator', '-j', str(CORES)], env)
+    step('GLSL compiler', 'glslang', lambda: fingerprint(trees=[os.path.join(ROOT, 'sdk', 'thirdparty', 'glslang')]),
+         [glslang], glslang_build, 'first time: a few minutes')
+
     # 6. the game's shaders out of the player's files
     def extract():
         run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
