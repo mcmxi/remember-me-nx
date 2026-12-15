@@ -38,7 +38,13 @@ Remove-Item Env:\BANJO_HLSL_DUMP_ONLY
 if ($LASTEXITCODE -ne 0) { throw "renut_early_alpha.py failed" }
 $env:BANJO_HLSL_OVERRIDE = $early
 $env:BANJO_DEKO3D_SPIRV_DIR = $spirv
-& $exe $dump (Join-Path $work "shader_cache_deko3d.cpp") $common
+# dxcompiler.dll crashes at random (0xC0000005): XenosRecomp resumes from the .smolv files in $spirv, so rerun it after a crash.
+for ($try = 1; $try -le 31; $try++) {
+    & $exe $dump (Join-Path $work "shader_cache_deko3d.cpp") $common
+    if ($LASTEXITCODE -eq 0) { break }
+    if ([BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$LASTEXITCODE), 0) -lt 3221225472) { break }
+    Write-Host "the shader compiler crashed (try $try of 31), going on"
+}
 if ($LASTEXITCODE -ne 0) { throw "XenosRecomp (deko3d SPIR-V) failed" }
 Remove-Item Env:\BANJO_HLSL_OVERRIDE; Remove-Item Env:\BANJO_DEKO3D_SPIRV_DIR
 Push-Location $root

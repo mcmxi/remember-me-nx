@@ -280,8 +280,8 @@ def extract_iso_if_there():
 
 # ---------------------------------------------------------------- steps
 
-def run(cmd, env, cwd=ROOT):
-    """One command, its output in build_log.txt only."""
+def run(cmd, env, cwd=ROOT, crash_ok=False):
+    """One command, its output in build_log.txt only. crash_ok: a Windows crash code (0xC0......) is returned, not raised."""
     log('\n> ' + subprocess.list2cmdline(cmd))
     start = shown = time.time()
     with open(LOG, 'a', encoding='utf-8', errors='replace') as f:
@@ -295,7 +295,10 @@ def run(cmd, env, cwd=ROOT):
                     shown = time.time()
                     print(f'      ...still working ({duration(shown - start)})', flush=True)
     if code != 0:
+        if crash_ok and (code & 0xFFFFFFFF) >= 0xC0000000:
+            return code
         raise BuildError(f'a command ended with error {code}: {os.path.basename(cmd[0])}')
+    return 0
 
 
 def fingerprint(files=(), trees=(), text=''):
@@ -510,16 +513,39 @@ def build(tools):
     def translate():
         early = os.path.join(SHADERS, 'early_alpha_hlsl')
         spirv = os.path.join(SHADERS, 'spirv')
+        # The SPIR-V folder is kept when a run of this step is repeated (XenosRecomp resumes from the <stem>.smolv files in it, see
+        # main.cpp): dxcompiler.dll crashes at random, so the second call below is rerun until it finishes. Kept only while the
+        # stamp (translator, header and rewrite pass) is unchanged.
+        stamp_file = os.path.join(spirv, '.stamp')
+        stamp = fingerprint(files=[recomp, os.path.join(RECOMP_SRC, 'XenosRecomp', 'shader_common.h'),
+                                   os.path.join(ROOT, 'tools', 'renut_early_alpha.py')])
+        try:
+            with open(stamp_file) as f:
+                keep_spirv = f.read().strip() == stamp
+        except OSError:
+            keep_spirv = False
         for d in (early, spirv, os.path.join(SHADERS, 'glsl'), glsl_opt):
+            if d == spirv and keep_spirv:
+                continue
             shutil.rmtree(d, ignore_errors=True)
             os.makedirs(d)
+        with open(stamp_file, 'w') as f:
+            f.write(stamp)
         common = os.path.join(RECOMP_SRC, 'XenosRecomp', 'shader_common.h')
         say('      1 of 4: translating')
         run([recomp, DUMP, os.path.join(SHADERS, 'early_alpha_pass1.cpp'), common, early],
             dict(env, BANJO_HLSL_DUMP_ONLY='1'))
         run([py, os.path.join(ROOT, 'tools', 'renut_early_alpha.py'), early], env)
-        run([recomp, DUMP, os.path.join(SHADERS, 'shader_cache_deko3d.cpp'), common],
-            dict(env, BANJO_HLSL_OVERRIDE=early, BANJO_DEKO3D_SPIRV_DIR=spirv))
+        for attempt in range(1, 32):
+            code = run([recomp, DUMP, os.path.join(SHADERS, 'shader_cache_deko3d.cpp'), common],
+                       dict(env, BANJO_HLSL_OVERRIDE=early, BANJO_DEKO3D_SPIRV_DIR=spirv), crash_ok=True)
+            if code == 0:
+                break
+            done = len(glob.glob(os.path.join(glob.escape(spirv), '*.smolv')))
+            say(f'      shaders done {done} of {len(glob.glob(os.path.join(glob.escape(early), "*.hlsl")))}'
+                f' (the compiler crashed, try {attempt} of 31: going on)')
+        else:
+            raise BuildError('the shader compiler kept crashing (31 tries)')
         say('      2 of 4: converting')
         run([py, os.path.join(ROOT, 'tools', 'deko3d_shaders.py'), '--spirv', spirv, '--out', SHADERS, '--no-uam'],
             env)

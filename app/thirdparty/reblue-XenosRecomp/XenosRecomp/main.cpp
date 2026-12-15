@@ -357,6 +357,41 @@ int main(int argc, char** argv)
                 }
 #endif
 
+#if defined(RENUT_RECOMP) && !defined(XENOS_RECOMP_DXIL)
+                // renut-nx (resume; REF: Gears-NX shaders/tools/translate_all.py keeps a crash to one container): dxcompiler.dll
+                // crashes at random (0xC0000005) on a long run. With BANJO_DEKO3D_SPIRV_DIR a shader whose <stem>.smolv exists
+                // (written last, atomically, after its .spv/.fail) loads the smolv bytes of shader.spirv and skips both dxc
+                // compiles; the cache written at the end is the same as without resume.
+                const std::string resumeStem = fmt::format("{}_{:016X}", recompiler.isPixelShader ? "ps" : "vs", hash);
+                std::filesystem::path resumeSmolv;
+                if (const char* dekoDir = std::getenv("BANJO_DEKO3D_SPIRV_DIR"); dekoDir && *dekoDir)
+                {
+                    resumeSmolv = std::filesystem::path(dekoDir) / (resumeStem + ".smolv");
+                    std::error_code ec;
+                    if (std::filesystem::is_regular_file(resumeSmolv, ec))
+                    {
+                        size_t size = 0;
+                        auto bytes = readAllBytes(resumeSmolv.string().c_str(), size);
+                        if (bytes && size)
+                        {
+                            shader.spirv.assign(bytes.get(), bytes.get() + size);
+                            size_t done = ++progress;
+                            if ((done % 10) == 0 || (done == shaders.size() - 1))
+                                fmt::println("Recompiling shaders... {}%", done / float(shaders.size()) * 100.0f);
+                            return;
+                        }
+                    }
+                }
+                auto writeAtomic = [](const std::filesystem::path& path, const void* data, size_t size)
+                {
+                    std::filesystem::path tmp = path;
+                    tmp += ".tmp";
+                    writeAllBytes(tmp.string().c_str(), data, size);
+                    std::error_code ec;
+                    std::filesystem::rename(tmp, path, ec);
+                };
+#endif
+
                 thread_local DxcCompiler dxcCompiler;
 
 #ifdef XENOS_RECOMP_DXIL
@@ -424,15 +459,17 @@ int main(int argc, char** argv)
                     IDxcBlob* deko = dxcCompiler.compile(recompiler.out, recompiler.isPixelShader, false, true, true);
                     if (deko != nullptr)
                     {
-                        const std::string path = (std::filesystem::path(dekoDir) / (stem + ".spv")).string();
-                        writeAllBytes(path.c_str(), deko->GetBufferPointer(), deko->GetBufferSize());
+                        const std::filesystem::path path = std::filesystem::path(dekoDir) / (stem + ".spv");
+                        writeAtomic(path, deko->GetBufferPointer(), deko->GetBufferSize());
                         deko->Release();
                     }
                     else
                     {
-                        const std::string path = (std::filesystem::path(dekoDir) / (stem + ".fail")).string();
-                        writeAllBytes(path.c_str(), "dxc", 3);
+                        const std::filesystem::path path = std::filesystem::path(dekoDir) / (stem + ".fail");
+                        writeAtomic(path, "dxc", 3);
                     }
+                    if (!resumeSmolv.empty())
+                        writeAtomic(resumeSmolv, shader.spirv.data(), shader.spirv.size());
                 }
 #endif
 
