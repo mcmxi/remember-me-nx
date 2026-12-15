@@ -162,6 +162,8 @@ bool RexSwitchSetCurrentThreadCore(int core);
  * RexSwitchSetCurrentThreadMask); its priority is left alone. Whether the kernel accepted it. And the current
  * thread's priority (-1 if unknown). */
 bool RexSwitchSetCurrentThreadCores(int preferred, unsigned mask);
+/* remember-me-nx (2026-12-15): another thread's cores by handle through the real svcSetThreadCoreMask (core 3 kept). */
+bool RexSwitchSetThreadCoresReal(unsigned handle, int preferred, unsigned mask);
 int RexSwitchCurrentThreadPriority(void);
 
 /*

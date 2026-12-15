@@ -96,14 +96,21 @@ REXCVAR_DEFINE_BOOL(banjo_renut_core_layout, false, "Banjo/Enhancements",
 // app/src/native/me_resolution.cpp:47 + me_ring_wait.cpp:208): see D3DDevice_Swap_hook.
 extern "C" void RexSwitchPerfExclusiveCore(int core);
 extern "C" void RexSwitchPerfNoteThreadRole(unsigned role);
+extern "C" void RexSwitchPerfRenderCore3(bool on); // remember-me-nx (2026-12-15, core-balance item 2)
+REXCVAR_DEFINE_BOOL(rm_render_core3, false, "Remember Me",
+                    "Switch: with rm_exclusive_core 20-49 (the render thread raised), the render thread's mask also gets core 3 "
+                    "(through the real svcSetThreadCoreMask; the SDK's wrapper strips core 3 from every wider mask). "
+                    "REF Gears-NX docs/gears-notes.md:692. Default off: a console A/B (toml line)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_INT32(rm_exclusive_core, -1, "Remember Me",
                      "Switch: pin the hottest guest thread (Main XThread) to this core alone and move every other "
                      "thread off it (profiler, sdk switch_perf.cpp; needs logging on, as rex_profile.log); 10 + core = "
                      "the same, light guest threads (< 35 % of a core) allowed on it too; 20 + core = UE3's render thread "
                      "(the thread calling D3D Swap) raised to priority 0x2B, above Renut's render thread (0x2C) and "
-                     "workers (0x2D); 30 + core = both; -1 = off. Mass Effect: 22 gave +1.8 fps, 32 its best profile. "
+                     "workers (0x2D); 30 + core = both; 40 + core = only the render thread raised (no pin, no other "
+                     "thread's mask touched); -1 = off. Mass Effect: 22 gave +1.8 fps, 32 its best profile. "
                      "Do not combine with banjo_renut_core_layout")
-    .range(-1, 32)
+    .range(-1, 42)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 using namespace renut::gpu;
@@ -940,6 +947,7 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
     }
     if (REXCVAR_GET(rm_exclusive_core) >= 0) {
       RexSwitchPerfExclusiveCore(REXCVAR_GET(rm_exclusive_core));
+      RexSwitchPerfRenderCore3(REXCVAR_GET(rm_render_core3));
       RGPU_INFO("[renut] rm_exclusive_core = {}: applied by the profiler at its next reports",
                 REXCVAR_GET(rm_exclusive_core));
     }

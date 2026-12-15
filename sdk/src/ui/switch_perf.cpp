@@ -65,6 +65,8 @@ extern "C" int RexSwitchSystemCore(void);
 extern "C" int RexSwitchApplyNamedPriority(
     unsigned handle, const char *name); // blur-nx: switch_thread_priorities
 extern "C" int RexSwitchSystemCoreMode(void);
+// remember-me-nx (2026-12-15, gate 7 core-balance item 2): core/threading_switch.cpp, the real svcSetThreadCoreMask.
+extern "C" bool RexSwitchSetThreadCoresReal(unsigned handle, int preferred, unsigned mask);
 extern "C" unsigned RexSwitchAppCoreMask(void);
 extern "C" bool RexSwitchCoreIdleSample(int core,
                                         unsigned long long *idle_ticks,
@@ -212,6 +214,12 @@ struct Slot {
   std::atomic<u32> swaps{0};
   u32 swaps_last = 0;
   u32 swaps_interval = 0;
+  // remember-me-nx (2026-12-15, gate 7 core-balance item 1): the core the thread itself was on
+  // (svcGetCurrentProcessorNumber) when it woke from a sleep or yield and at its role marks, written by the thread,
+  // read as per-interval deltas by the report. Only a view of where it runs at those moments.
+  std::atomic<u64> core_hits[4] = {};
+  u64 core_hits_last[4] = {};
+  u64 core_hits_interval[4] = {};
 };
 Slot g_slots[kMaxThreads];
 std::atomic<u64> g_stack_deepest_all{
@@ -224,6 +232,10 @@ std::atomic<u32> g_game_thread{0};
 std::atomic<int> g_exclusive_core{-1};
 std::atomic<bool> g_light_core{false};
 std::atomic<bool> g_core_render{false};
+// remember-me-nx (2026-12-15, gate 7 core-balance items 2 and 3): the raised render thread may also use core 3
+// (rm_render_core3), and raise-only (40 + K: no pin, no other thread's mask touched).
+std::atomic<bool> g_render_core3{false};
+std::atomic<bool> g_raise_only{false};
 
 struct Sample {
   u64 pc;
@@ -545,7 +557,8 @@ void ApplyExclusiveCore(FILE *f, const std::vector<size_t> &order) {
   if (k < 0 || k > 2)
     return;
   const u64 bit = 1ull << k;
-  if (!pinned) {
+  const bool raise_only = g_raise_only.load(std::memory_order_relaxed); // remember-me-nx (2026-12-15): 40 + K
+  if (!pinned && !raise_only) {
     const u32 game = g_game_thread.load(std::memory_order_relaxed);
     const Slot *main_slot = nullptr;
     const char *why = "game thread: runs UGameEngine::Tick";
@@ -626,10 +639,28 @@ void ApplyExclusiveCore(FILE *f, const std::vector<size_t> &order) {
                       "seen): no thread raised\n");
     }
   }
+  // remember-me-nx (2026-12-15, core-balance item 2; REF Gears-NX docs/gears-notes.md:692): the raised render thread
+  // may use core 3 too, through the real svcSetThreadCoreMask (the wrap strips core 3 from every wider mask).
+  const bool render_core3 = g_render_core3.load(std::memory_order_relaxed) && raised;
+  if (render_core3) {
+    s32 preferred = -1;
+    u64 mask = 0;
+    if (R_SUCCEEDED(svcGetThreadCoreMask(&preferred, &mask, raised))) {
+      const u64 want = raise_only ? (mask | 0x8) : ((mask & ~bit) | 0x8);
+      if (want != mask) {
+        const bool ok = RexSwitchSetThreadCoresReal(raised, preferred, unsigned(want));
+        std::fprintf(f, "-- render thread (handle 0x%X) mask 0x%llX -> 0x%llX through the real call: %s\n", raised,
+                     static_cast<unsigned long long>(mask), static_cast<unsigned long long>(want),
+                     ok ? "ok" : "refused");
+      }
+    }
+  }
+  if (raise_only)
+    return; // 40 + K: the render thread raised above, nothing else touched
   const bool light = g_light_core.load(std::memory_order_relaxed);
   for (size_t i = 0; i < kMaxThreads; ++i) {
     const u32 h = g_slots[i].handle.load();
-    if (!h || h == pinned)
+    if (!h || h == pinned || (render_core3 && h == raised))
       continue;
     s32 preferred = -1;
     u64 mask = 0;
@@ -689,6 +720,11 @@ void Report(u64 elapsed_ticks, u64 tick_freq, u64 counters_last[kCounterCount],
     }
     s.swaps_interval = swaps - s.swaps_last;
     s.swaps_last = swaps;
+    for (u32 c = 0; c < 4; ++c) { // remember-me-nx (2026-12-15, core-balance item 1)
+      const u64 hits = s.core_hits[c].load(std::memory_order_relaxed);
+      s.core_hits_interval[c] = hits - s.core_hits_last[c];
+      s.core_hits_last[c] = hits;
+    }
     s.cpu = double(ticks - s.last_ticks) * 100.0 / double(elapsed_ticks);
     s.last_ticks = ticks;
     { // blur-nx (2026-11-13, M-44): the thread's sleeps and yields in the
@@ -1105,6 +1141,14 @@ void Report(u64 elapsed_ticks, u64 tick_freq, u64 counters_last[kCounterCount],
                  static_cast<unsigned long long>(
                      g_stack_deepest_all.load(std::memory_order_relaxed) >> 10),
                  s.yields_s, s.sleeps_s, s.sleep_ms, s.long_s);
+    // remember-me-nx (2026-12-15, core-balance item 1): where the thread was when it woke from a sleep or yield and at
+    // its role marks this interval (its own svcGetCurrentProcessorNumber), by core 0..3.
+    if (s.core_hits_interval[0] + s.core_hits_interval[1] + s.core_hits_interval[2] + s.core_hits_interval[3])
+      std::fprintf(f, "     last core at wake-ups/marks: c0 %llu, c1 %llu, c2 %llu, c3 %llu\n",
+                   static_cast<unsigned long long>(s.core_hits_interval[0]),
+                   static_cast<unsigned long long>(s.core_hits_interval[1]),
+                   static_cast<unsigned long long>(s.core_hits_interval[2]),
+                   static_cast<unsigned long long>(s.core_hits_interval[3]));
 
     auto lo =
         std::lower_bound(samples.begin(), samples.end(), i,
@@ -1977,6 +2021,11 @@ void __wrap_svcSleepThread(s64 nano) {
   }
   const u64 from = armGetSystemTick();
   __real_svcSleepThread(nano);
+  if (Slot *cs = CurrentSlot()) { // remember-me-nx (2026-12-15): the core it woke on
+    const u32 core = svcGetCurrentProcessorNumber();
+    if (core < 4)
+      AddOwn(cs->core_hits[core], 1);
+  }
   Note(nano == 0         ? kSleep0
        : nano < 0        ? kSleepYield
        : nano <= 1000000 ? kSleepShort
@@ -2021,8 +2070,12 @@ void RexSwitchPerfExclusiveCore(int core) {
     return;
   g_core_render.store(core >= 20, std::memory_order_relaxed);
   g_light_core.store((core % 20) >= 10, std::memory_order_relaxed);
+  g_raise_only.store(core >= 40, std::memory_order_relaxed); // remember-me-nx (2026-12-15): 40 + K, no pin
   g_exclusive_core.store(core % 10, std::memory_order_relaxed);
 }
+
+// remember-me-nx (2026-12-15, core-balance item 2): rm_render_core3.
+void RexSwitchPerfRenderCore3(bool on) { g_render_core3.store(on, std::memory_order_relaxed); }
 
 // remember-me-nx (2026-12-14, copied from masseffect-nx upstream): role marks
 // for ApplyExclusiveCore: 0 = the calling thread ran UGameEngine::Tick (main
@@ -2048,6 +2101,8 @@ void RexSwitchPerfNoteThreadRole(unsigned role) {
       return;
   }
   slot->swaps.fetch_add(1, std::memory_order_relaxed);
+  if (const u32 core = svcGetCurrentProcessorNumber(); core < 4) // remember-me-nx (2026-12-15): the core at the mark
+    AddOwn(slot->core_hits[core], 1);
 }
 
 void RexSwitchPerfResolution(unsigned w, unsigned h) {

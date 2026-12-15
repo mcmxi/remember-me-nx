@@ -589,6 +589,16 @@ bool RexSwitchSetCurrentThreadCores(int preferred, unsigned mask) {
   return R_SUCCEEDED(__real_svcSetThreadCoreMask(CUR_THREAD_HANDLE, preferred, m));
 }
 
+// remember-me-nx (2026-12-15, gate 7 core-balance item 2; REF Gears-NX docs/gears-notes.md:692): another thread's cores
+// through the real call, so a mask with core 3 keeps it (the wrap takes core 3 out of every mask of several cores).
+// For the profiler's raised render thread (switch_perf.cpp ApplyExclusiveCore, rm_render_core3). Whether it was accepted.
+bool RexSwitchSetThreadCoresReal(unsigned handle, int preferred, unsigned mask) {
+  const u32 m = u32(mask) & RexSwitchProcessCoreMask();
+  if (m == 0) return false;
+  if (preferred >= 0 && !(m & (1u << preferred))) preferred = -1;
+  return R_SUCCEEDED(__real_svcSetThreadCoreMask(Handle(handle), preferred, m));
+}
+
 int RexSwitchCurrentThreadPriority(void) {
   s32 priority = 0;
   if (R_FAILED(svcGetThreadPriority(&priority, CUR_THREAD_HANDLE))) return -1;
