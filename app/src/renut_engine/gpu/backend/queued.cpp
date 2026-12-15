@@ -54,6 +54,15 @@ REXCVAR_DEFINE_BOOL(banjo_renut_capture_batches, true, "Banjo/Enhancements",
                     "per draw on each thread. Off: one at a time")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // bangaio-nx (2026-10-29): see CapturePool::Keeps.
+// ssasr-nx (7c0cd28b, the capture pool's churn; renut-ultimate's key): the bytes the capture pool keeps for reuse. At
+// its cap it deletes captures, and new ones grow their buffers again on the game thread (a malloc and a free each).
+// ssasr-nx's PC census: at 32 MB thousands made and deleted every 10 s; at 96 MB none after warm-up. Mind the heap.
+// The user (2026-11-27): 64 MB by default (Beautiful Katamari: 30.5 MB held at 32 with none made, 47.8 MB with the
+// submit worker on). Here (Remember Me): 32 MB kept (the console's memory budget is not Gears'); 64 is a toml line for a console A/B.
+REXCVAR_DEFINE_INT32(ssasr_capture_pool_mb, 32, "Banjo/Enhancements",
+                     "The capture pool's byte cap in MB (8-512): 32 here (Gears-NX: 64, the user's default of 2026-11-27); ssasr-nx "
+                     "uses 96 (its census: the pool's churn gone). Check the game's heap headroom first (ssasr_renut_host50_census's capture pool line)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_renut_small_captures, true, "Banjo/Enhancements",
                     "Renut's renderer (banjo_renut_capture_pool): a delta is written into the chain's own scratch and "
                     "copied into its capture at its size (about 250 bytes), instead of into the capture's 12.9 KB "
@@ -299,7 +308,11 @@ private:
   // 12.9 KB each: the byte cap holds them to about as many as before (32 MB: 2,048 of those were 26 MB).
   static constexpr size_t kMaxFree = 2048;        // more than a frame's draws in flight (banjo-nx: ~2,000 a frame)
   static constexpr size_t kMaxFreeSmall = 8192;   // bangaio-nx: twice the storm's
-  static constexpr size_t kMaxHeldBytes = size_t(32) << 20;
+  // renut-ultimate: the cap from ssasr_capture_pool_mb (64 by default; 32 before; ssasr-nx 96).
+  static size_t MaxHeldBytes() {
+    static const size_t v = size_t(std::clamp(int(REXCVAR_GET(ssasr_capture_pool_mb)), 8, 512)) << 20;
+    return v;
+  }
   static constexpr size_t kBatch = 32;      // banjo-nx (from sa2-nx): captures a thread takes or gives back at once
 
   static u32 HeldBytes(const DrawCapture &c) {
@@ -308,7 +321,7 @@ private:
   }
   // Under mutex_; 'small': SmallCapturesOn().
   bool KeepLocked(DrawCapture *c, bool small) {
-    if (small ? free_.size() >= kMaxFreeSmall || held_ + c->held > kMaxHeldBytes : free_.size() >= kMaxFree)
+    if (small ? free_.size() >= kMaxFreeSmall || held_ + c->held > MaxHeldBytes() : free_.size() >= kMaxFree)
       return false;
     free_.push_back(c);
     free_held_.push_back(c->held);
@@ -531,6 +544,15 @@ struct DeltaChain {
   alignas(64) u8 scratch[kDeltaMaxBytes];
 };
 DeltaChain g_delta;
+
+// ssasr-nx (2026-11-27, the malloc follow-up's fix; the PC census: thousands of growths in ten seconds, a vector grown
+// by resize / assign gets exactly the size asked for, so the next draw a little bigger on the same pooled capture grew
+// it again, each a malloc walking newlib's bins and a free): a buffer that must grow grows to the size rounded up to
+// 'step', so a capture that grew once seldom grows again. Only capacity: the bytes written are the same.
+[[gnu::always_inline]] inline void GrowWithRoom(std::vector<u8> &v, size_t need, size_t step) {
+  if (need > v.capacity()) [[unlikely]]
+    v.reserve((need + step - 1) / step * step);
+}
 
 // The render thread's side: the device the chain's draws rebuild.
 // deadpool-nx (deadpool_delta_copies): a short chunk (under 64 bytes) as fixed-size copies, the last overlapping the one
@@ -1196,10 +1218,14 @@ void QueueDraw(u32 device_va, const DrawCall &call, u32 up_vertex_bytes, u32 up_
   DrawCapture *capture = deltas && !cross ? CaptureDelta(device_va, call) : Capture(device_va, call);
   if (!capture)
     return;
-  if (call.up_vertices)
+  if (call.up_vertices) {
+    GrowWithRoom(capture->vertices, up_vertex_bytes, 1024); // ssasr-nx (2026-11-27)
     capture->vertices.assign(call.up_vertices, call.up_vertices + up_vertex_bytes);
-  if (call.up_indices)
+  }
+  if (call.up_indices) {
+    GrowWithRoom(capture->indices, up_index_bytes, 1024);
     capture->indices.assign(call.up_indices, call.up_indices + up_index_bytes);
+  }
   if (const auto *guest_device = GuestPtr<const u8>(device_va)) {
     u32 vs_word;
     std::memcpy(&vs_word, guest_device + d3d::kDeviceOffsetVertexShader, 4);
@@ -1299,6 +1325,7 @@ void FlushDeferredVertices(u32 device_va) {
     DeferredOf(device_va).fetch_sub(1, std::memory_order_acq_rel);  // blur-nx (2026-11-17)
     g_deferred_count.store(g_deferred.size(), std::memory_order_release);
   }
+  GrowWithRoom(deferred.capture->vertices, deferred.bytes, 8192); // ssasr-nx (2026-11-27)
   deferred.capture->vertices.assign(deferred.scratch, deferred.scratch + deferred.bytes);
   if (deferred.index_scratch && deferred.index_bytes)
     deferred.capture->indices.assign(deferred.index_scratch, deferred.index_scratch + deferred.index_bytes);
