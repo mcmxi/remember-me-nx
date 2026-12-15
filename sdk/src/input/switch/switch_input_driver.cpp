@@ -869,6 +869,8 @@ struct RouteState {
   RouteSample current{};
 };
 RouteState route_;
+// Another pad's buttons, given to player 1 while input_play is set (Poll).
+std::atomic<uint64_t> g_route_remote_held{0};
 uint32_t RouteMs(uint64_t start) {
   return uint32_t(armTicksToNs(armGetSystemTick() - start) / 1000000);
 }
@@ -1021,6 +1023,9 @@ void SwitchInputDriver::Poll(size_t index) {
     }
   }
   if (!connected) {
+    if (index != 0) // a vanished virtual pad leaves no button held (Poll's
+                    // input_play merge)
+      g_route_remote_held.store(0, std::memory_order_relaxed);
     return;
   }
 
@@ -1067,7 +1072,23 @@ void SwitchInputDriver::Poll(size_t index) {
   }
   // Route recording (a test tool) follows player 1: the handheld, or No1 when
   // the handheld is not in use.
-  if (index == 0 || (index == 1 && !slots_[0]->connected)) {
+  // Remember Me (2026-12-14): while input_play is set, the buttons of any other
+  // pad (sys-botbase's virtual controller, which takes No1 beside the handheld)
+  // count as player 1's and that pad sends nothing itself: the game ties the
+  // save to the pad that pressed Start, so the PC's menu presses and the MINUS
+  // that starts the replay must come in as the handheld's.
+  const bool player1 = index == 0 || (index == 1 && !slots_[0]->connected);
+  static const bool route_play_set =
+      !std::string(REXCVAR_GET(input_play)).empty();
+  if (!player1 && route_play_set) {
+    g_route_remote_held.store(held, std::memory_order_relaxed);
+    held = 0;
+    left = HidAnalogStickState{};
+    right = HidAnalogStickState{};
+  }
+  if (player1) {
+    if (route_play_set)
+      held |= g_route_remote_held.load(std::memory_order_relaxed);
     RouteRecording(held, left, right);
   }
   DispatchMenuShortcuts(slot, held);
