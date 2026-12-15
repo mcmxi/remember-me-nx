@@ -807,9 +807,19 @@ bool UseRingCleaner() {
   return IsDeko3D() && banjo::renut_gpu::RingCleanerOn();
 }
 
+// deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): PublishAll.
+REXCVAR_DEFINE_BOOL(deadpool_publish_all_direct, true, "Banjo/Enhancements",
+                    "deadpool-nx (exact): at a submit the upload ranges written since the last hand-off are cleaned by "
+                    "the submitting thread (UploadRing::Publish) once the ring cleaner has the ones handed to it, "
+                    "instead of being queued to the cleaner only to be waited for (RingCleaner::Wait takes queued ranges "
+                    "over anyway): no queue lock, no wake of the cleaner. The same ranges cleaned. false: the base's")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // Every range written so far is clean (handed to the cleaner and waited for, the rest by Publish).
 void PublishAll(VideoState &s, uint32_t slot) {
-  if (UseRingCleaner()) {
+  static const bool direct = REXCVAR_GET(deadpool_publish_all_direct);
+  if (UseRingCleaner() && direct) {
+    RingCleaner::Instance().Wait(UINT64_MAX);  // deadpool-nx: the handed-off ones; Publish cleans the rest here
+  } else if (UseRingCleaner()) {
     std::vector<UploadRing::Range> ranges;
     s.uploads[slot].HandOff(ranges);
     RingCleaner::Instance().Enqueue(std::move(ranges));
