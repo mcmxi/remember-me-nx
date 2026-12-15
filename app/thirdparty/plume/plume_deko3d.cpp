@@ -2753,7 +2753,7 @@ void Deko3DDevice::compileWorker() {
         pick = std::find_if(compileQueue.begin(), compileQueue.end(),
                             [hurry](const CompileJob *j) {
                               return (j->async && j->cached) ||
-                                     (!j->async && (j->drawWaits || hurry));
+                                     (!j->async && (j->drawWaits || j->urgent || hurry));
                             });
         if (pick != compileQueue.end())
           break;
@@ -2990,6 +2990,7 @@ bool Deko3DDevice::compile(DkStage stage, const std::string &source,
   // banjo-nx (2026-10-23): a blocking compile: a drawing thread (the game
   // stops) or a background one (prebuild).
   job.drawWaits = !t_backgroundThread;
+  job.urgent = t_urgentVariants;  // banjo-nx (2026-11-20): no compile rest (see the uam loop)
   // banjo-nx (2026-10-18): the waiting thread's priority, lent to the uam
   // thread while it waits (the render thread must not wait behind the game's
   // threads for a low-priority compile).
