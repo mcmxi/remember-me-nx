@@ -310,6 +310,10 @@ class BaseHeap {
   rex::thread::global_critical_region global_critical_region_;
   std::recursive_mutex heap_mutex_;
   std::vector<PageEntry> page_table_;
+  // Port 474 (heap_used_bitmap): a bit per page of page_table_, set while its state is not 0 (rex/system/page_bits.h),
+  // kept wherever a state goes to or from 0 (AllocFixed, AllocRange, Release, Restore, Reset); AllocRange searches it.
+  std::vector<uint64_t> used_bits_;
+  void RebuildUsedBits();
 };
 
 // Normal heap allowing allocations from guest virtual address ranges.
