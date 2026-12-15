@@ -2765,6 +2765,22 @@ REXCVAR_DEFINE_BOOL(dmc_renut_stencil_keep_readonly, true, "Banjo/Renut",
   return ((depth_control >> 11) & 0x1FFu) != 0u || ((depth_control & 0x80u) && ((depth_control >> 23) & 0x1FFu) != 0u);
 }
 
+// dmc_devil-nx (e3cbf45e, its GPU batch item #5, A/B 258: "readonly color targets skip EDRAM handover"): a colour target
+// whose channels the draw's colour mask leaves all off keeps the resolve handed over in its image (banjo_deko3d_color_
+// handover) instead of drawing it into the destination first. The draw writes nothing there: the target's writes do not
+// move, so the destination's content stays the image's, and a draw that samples the destination while the target is bound
+// still draws it out. The next draw that writes the target, or a whole clear, handles it as before. Exact; deko3d only.
+// Gears-NX port 346 (REF references/Gears-NX/app/src/renut_engine/gpu/render/draw.cpp:2594-2610).
+REXCVAR_DEFINE_BOOL(dmc_renut_color_handover_readonly, true, "Banjo/Renut",
+                    "From dmc_devil-nx: a colour target a draw does not write (colour mask 0 for it) keeps the resolve "
+                    "left in its image instead of drawing it into its destination first. The same pixels. false: "
+                    "drawn out at every bind, as before. Read at start")
+    .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
+inline bool DmcColorHandOverReadonlyOn() {
+  static const bool on = REXCVAR_GET(dmc_renut_color_handover_readonly);
+  return on;
+}
+
 // kameo-nx (2026-11-03, banjo_deko3d_color_handover,
 // banjo_deko3d_depth_handover_sampled): before a draw looks at its textures. A
 // colour target holding a resolve left in its image, or a depth target when the
@@ -2776,14 +2792,17 @@ REXCVAR_DEFINE_BOOL(dmc_renut_stencil_keep_readonly, true, "Banjo/Renut",
 // superset of the key's).
 [[gnu::always_inline]] inline void
 HandOverBeforeDrawLocked(const Targets &t, u32 depth_control,
-                         u32 stencil_ref_mask) {
+                         u32 stencil_ref_mask,
+                         u32 color_mask = 0xFFFFu) { // dmc_devil-nx
   const bool writes =
       ((depth_control & 2) && (depth_control & 4)) ||
       DmcStencilWrites(depth_control, stencil_ref_mask); // dmc_devil-nx
   const bool sampled = banjo::renut_gpu::DepthHandOverSampledOn();
   g_handover_depth_readonly = sampled && !writes;
   for (uint32_t i = 0; i < t.color_count; ++i) {
-    if (t.colors[i]->handed) [[unlikely]] {
+    if (t.colors[i]->handed &&
+        (!DmcColorHandOverReadonlyOn() || ((color_mask >> (4 * i)) & 0xFu) != 0u))
+        [[unlikely]] {
       g_materialise_cause = 7;
       DepthHandOverBeforeBindLocked(t.colors[i], nullptr, 0);
       g_materialise_cause = 9;
@@ -3081,7 +3100,7 @@ uint32_t ShaderProfileLabel(const Targets &t, const ShaderRecord *ps,
 
 // banjo-nx (2026-10-28, GPU block): 'depth_writes': the draw it binds for
 // writes depth or stencil (a clear's binds do).
-bool BindTargets(const Targets &t, bool depth_writes = true) {
+bool BindTargets(const Targets &t, bool depth_writes = true, u32 color_write_mask = 0xFFFFu) { // dmc_devil-nx: 0xFFFF a clear's
   ::renut::gpu::census::Scope census_scope(
       ::renut::gpu::census::kBindTargets); // blur-nx (2026-11-17)
   // kameo-nx (2026-11-03, banjo_deko3d_color_handover): a colour target holding
@@ -3089,7 +3108,8 @@ bool BindTargets(const Targets &t, bool depth_writes = true) {
   // destination by now (ClearTargets), and a draw has drawn it
   // (HandOverBeforeDrawLocked).
   for (uint32_t i = 0; i < t.color_count; ++i) {
-    if (t.colors[i]->handed) [[unlikely]]
+    if (t.colors[i]->handed &&
+        (!DmcColorHandOverReadonlyOn() || ((color_write_mask >> (4 * i)) & 0xFu) != 0u)) [[unlikely]]
       DepthHandOverBeforeBindLocked(t.colors[i], nullptr, 0);
   }
   if (t.depth && t.depth->handed) {
@@ -13921,7 +13941,8 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call,
   }
   HandOverBeforeDrawLocked(targets,
                            u32(device.dev().m_ControlPacket.DepthControl),
-                           u32(device.dev().m_ValuesPacket.StencilRefMask));
+                           u32(device.dev().m_ValuesPacket.StencilRefMask),
+                           u32(device.dev().m_ValuesPacket.ColorMask) & 0xFFFFu); // dmc_devil-nx: MakeKey's mask
   // banjo-nx (2026-10-28, cache-miss audit 2): the targets' write counters the
   // draw bumps at its end (a miss there).
   for (u32 i = 0; i < targets.color_count; ++i)
@@ -14769,7 +14790,7 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call,
     // what other views wrote over a target this draw keeps in part.
     InheritEdramBeforeDrawLocked(targets, f.kp_hot.color_mask,
                                  f.kp ? f.kp->blend_control : nullptr);
-    if (!BindTargets(targets, fast_depth_writes))
+    if (!BindTargets(targets, fast_depth_writes, f.kp_hot.color_mask))
       return -1;
     f.bound_framebuffer = g_bound.framebuffer;
     f.bind_layout_epoch = g_layout_epoch;
@@ -16445,7 +16466,8 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
   g_fetch_3d_mask = Fetch3DMaskOf(vs, ps); // kameo-nx (2026-11-03)
   HandOverBeforeDrawLocked(
       targets, u32(device.dev().m_ControlPacket.DepthControl),
-      u32(device.dev().m_ValuesPacket.StencilRefMask)); // kameo-nx (2026-11-03)
+      u32(device.dev().m_ValuesPacket.StencilRefMask),
+      u32(device.dev().m_ValuesPacket.ColorMask) & 0xFFFFu); // kameo-nx (2026-11-03); dmc_devil-nx: MakeKey's mask
   g_handover_targets =
       &targets; // banjo-nx (2026-10-19, banjo_deko3d_depth_handover)
   if (SasrtOrderEvery() > 0 && g_sasrt_order.on &&
@@ -17358,7 +17380,7 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
   // other views wrote over a target this draw keeps in part.
   if (pipeline)
     InheritEdramBeforeDrawLocked(targets, key.color_mask, key.blend_control);
-  if ((!pipeline || !BindTargets(targets, draw_depth_writes)) &&
+  if ((!pipeline || !BindTargets(targets, draw_depth_writes, key.color_mask)) &&
       ++g_dropped_draws[kDropPipeline])
     return false;
 #if defined(PLUME_DEKO3D)
