@@ -2842,10 +2842,12 @@ int CleanerPriority() {
   static const int p = REXCVAR_GET(blur_renut_ring_cleaner_priority);
   return p;
 }
+#if !defined(RENUT_DIAG_CENSUS_OFF)
 bool CensusOn() {
   static const bool on = REXCVAR_GET(blur_renut_diag_batch_census);
   return on;
 }
+#endif
 bool VerifyOn() {
   static const bool on = REXCVAR_GET(blur_renut_host_batch_verify);
   return on;

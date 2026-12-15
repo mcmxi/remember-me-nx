@@ -37,6 +37,12 @@ if(REXGLUE_PLATFORM_SWITCH AND NOT BANJO_SWITCH_OUTLINE_ATOMICS)
     add_compile_options(-mno-outline-atomics)
 endif()
 
+# banjo-nx (2026-11-20; Gears port 236): the renderer's diagnostic censuses (blur_renut_diag_stage_census,
+# blur_renut_diag_batch_census) compiled in. OFF (the Switch's default): their checks are constant false and every census
+# block compiles away; the keys do nothing. Set on the renderer's targets below, not directory-wide (that recompiled the
+# generated game code, ~1,000 files, for a definition it never reads).
+option(BANJO_SWITCH_DIAG_CENSUS "Switch: compile in the renderer's diagnostic censuses" OFF)
+
 # renut-ultimate (2026-11-07): the SDK's libraries in each Switch build folder (sdk/CMakeLists.txt), so they can be built
 # with each folder's LTO and PGO options (BANJO_SWITCH_SDK_OPT below).
 if(REXGLUE_PLATFORM_SWITCH)
@@ -303,6 +309,10 @@ endif()
 option(BANJO_RENUT_RENDERER "Build Renut's native renderer in (banjo_renderer = renut)" ON)
 if(BANJO_RENUT_RENDERER)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/banjo_renut_gpu.cmake")
+endif()
+if(REXGLUE_PLATFORM_SWITCH AND BANJO_RENUT_RENDERER AND NOT BANJO_SWITCH_DIAG_CENSUS)  # Gears port 236, see the option above
+    target_compile_definitions(banjo_renut_gpu PRIVATE RENUT_DIAG_CENSUS_OFF)
+    target_compile_definitions(renut PRIVATE RENUT_DIAG_CENSUS_OFF)
 endif()
 
 # The SDK compiles its own targets with these (sdk/CMakeLists.txt) but they did not reach the app's: without them GCC
