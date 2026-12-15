@@ -2743,6 +2743,28 @@ void DepthHandOverBeforeBindLocked(HostSurface *surface,
 // stencil, 8 a draw sampling it with its target bound, 9 other.
 int g_materialise_cause = 9;
 
+// dmc_devil-nx (e3cbf45e, its GPU batch item #41, A/B 256: "readonly stencil test does not dirty depth target"): whether a
+// draw writes its depth target's stencil. The base counted every draw with STENCIL_ENABLE and a write mask as a write;
+// RB_DEPTHCONTROL's operations (bits 11-19 the front face's fail, z-pass and z-fail, bits 23-31 the back face's, used with
+// BACKFACE_ENABLE, bit 7) all KEEP change no stencil value, which is the rule render/pipeline.cpp's early-Z test
+// (constant 909) already takes. Such a draw then leaves the target's writes and write_seq, keeps a depth resolve handed
+// over in its image (banjo_deko3d_depth_handover_readonly) and binds it without the depth-write layout. Exact: nothing
+// the GPU stores changes. false: every enabled stencil with a write mask counts, as before.
+// Gears-NX port 345 (REF references/Gears-NX/app/src/renut_engine/gpu/render/draw.cpp:2573-2592).
+REXCVAR_DEFINE_BOOL(dmc_renut_stencil_keep_readonly, true, "Banjo/Renut",
+                    "From dmc_devil-nx: a draw whose stencil test keeps every value (all operations KEEP) does not "
+                    "count as writing its depth target: its depth resolve stays handed over and the target is not "
+                    "marked changed. The same pixels. false: any enabled stencil with a write mask counts, as before. "
+                    "Read at start")
+    .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
+[[gnu::always_inline]] inline bool DmcStencilWrites(u32 depth_control, u32 stencil_ref_mask) {
+  static const bool exact = REXCVAR_GET(dmc_renut_stencil_keep_readonly);
+  const bool enabled_with_mask = (depth_control & 1) && ((stencil_ref_mask >> 16) & 0xFF) != 0;  // the base's test
+  if (!exact || !enabled_with_mask)
+    return enabled_with_mask;
+  return ((depth_control >> 11) & 0x1FFu) != 0u || ((depth_control & 0x80u) && ((depth_control >> 23) & 0x1FFu) != 0u);
+}
+
 // kameo-nx (2026-11-03, banjo_deko3d_color_handover,
 // banjo_deko3d_depth_handover_sampled): before a draw looks at its textures. A
 // colour target holding a resolve left in its image, or a depth target when the
@@ -2757,7 +2779,7 @@ HandOverBeforeDrawLocked(const Targets &t, u32 depth_control,
                          u32 stencil_ref_mask) {
   const bool writes =
       ((depth_control & 2) && (depth_control & 4)) ||
-      ((depth_control & 1) && ((stencil_ref_mask >> 16) & 0xFF) != 0);
+      DmcStencilWrites(depth_control, stencil_ref_mask); // dmc_devil-nx
   const bool sampled = banjo::renut_gpu::DepthHandOverSampledOn();
   g_handover_depth_readonly = sampled && !writes;
   for (uint32_t i = 0; i < t.color_count; ++i) {
@@ -14720,7 +14742,7 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call,
   const u32 fast_dc = f.kp_hot.depth_control;
   const bool fast_depth_writes =
       ((fast_dc & 2) && (fast_dc & 4)) ||
-      ((fast_dc & 1) && ((f.kp_hot.stencil_ref_mask >> 16) & 0xFF) != 0);
+      DmcStencilWrites(fast_dc, f.kp_hot.stencil_ref_mask); // dmc_devil-nx
   // Port 179 (from fnxf_xiii; banjo_renut_edram_carry, off): before the bind
   // test, so every draw marks its targets this frame; a carry draws with its
   // own framebuffer and resets g_bound, so the targets are bound again below.
@@ -14859,7 +14881,7 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call,
   if (targets.depth) {
     const u32 dc = f.kp_hot.depth_control;
     if (((dc & 2) && (dc & 4)) ||
-        ((dc & 1) && ((f.kp_hot.stencil_ref_mask >> 16) & 0xFF) != 0)) {
+        DmcStencilWrites(dc, f.kp_hot.stencil_ref_mask)) { // dmc_devil-nx
       ++targets.depth->writes;
       targets.depth->write_seq =
           ++g_surface_write_seq; // sasrt-nx: the EDRAM depth restore
@@ -17321,7 +17343,7 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
   // draw writes depth or stencil.
   const bool draw_depth_writes =
       ((key.depth_control & 2) && (key.depth_control & 4)) ||
-      ((key.depth_control & 1) && ((key.stencil_ref_mask >> 16) & 0xFF) != 0);
+      DmcStencilWrites(key.depth_control, key.stencil_ref_mask); // dmc_devil-nx
   // Port 179 (from fnxf_xiii; banjo_renut_edram_carry, off): a target first
   // drawn this frame without a clear.
   if (pipeline && EdramCarryOn()) [[unlikely]]
@@ -17659,7 +17681,7 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call,
     const u32 dc = key.depth_control;
     const bool depth_writes = (dc & 2) && (dc & 4);
     const bool stencil_writes =
-        (dc & 1) && ((key.stencil_ref_mask >> 16) & 0xFF) != 0;
+        DmcStencilWrites(dc, key.stencil_ref_mask); // dmc_devil-nx
     if (depth_writes || stencil_writes) {
       ++targets.depth->writes;
       targets.depth->write_seq =
