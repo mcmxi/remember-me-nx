@@ -32,7 +32,9 @@ import subprocess
 import sys
 import time
 
-TOOL = 'C:/devkitPro/devkitA64/bin/aarch64-none-elf-gcov-tool.exe'
+# remember-me-nx: devkitPro is at I:/x360-ports/devkitpro on this PC (build_switch.bat's DEVKITPRO), not C:/devkitPro.
+# Only this path differs from asura-nx's tools/pgo_merge.py:35; the DEVKITPRO environment variable wins when set.
+TOOL = (os.environ.get('DEVKITPRO') or 'I:/x360-ports/devkitpro') + '/devkitA64/bin/aarch64-none-elf-gcov-tool.exe'
 
 
 def main():
