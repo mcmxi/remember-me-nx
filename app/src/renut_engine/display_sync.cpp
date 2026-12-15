@@ -550,6 +550,17 @@ void Start() {
 #endif
 }
 
+// Gears port 276 (banjo-nx 2026-11-23): see NextRelease (banjo_display_sync_no_late_snap).
+REXCVAR_DEFINE_BOOL(banjo_display_sync_no_late_snap, true, "Banjo/Enhancements",
+                    "Frame cap with the display's refresh (2026-11-23): a frame is never held past its own time (the "
+                    "previous release plus the frame) to meet the refresh grid: after a late frame went off the grid, "
+                    "the next one waited up to a whole refresh more (Nutty Acres' 1 % lows below the cap)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+bool NoLateSnapOn() {
+  static const bool on = REXCVAR_GET(banjo_display_sync_no_late_snap);
+  return on;
+}
+
 uint64_t NextRelease(uint64_t now, uint64_t previous, uint64_t frame_ns, bool *anchored) {
   *anchored = false;
   if (!g_running.load(std::memory_order_acquire))
@@ -571,6 +582,12 @@ uint64_t NextRelease(uint64_t now, uint64_t previous, uint64_t frame_ns, bool *a
   const int64_t n = from <= 0 ? -((-from) / int64_t(period)) : (from + int64_t(period) - 1) / int64_t(period);
   const int64_t at = int64_t(vsync + phase) + n * int64_t(period);
   const uint64_t release = uint64_t(std::max<int64_t>(at, int64_t(now)));
+  // Gears port 276 (banjo-nx 2026-11-23, banjo_display_sync_no_late_snap): never held past the frame's own time (the
+  // previous release plus the frame) for the grid. Below the cap the game's frames end late and go at once, off the grid;
+  // a frame that then ends a little early (a 60 cap) was held to the grid's next point: up to a whole refresh more. It
+  // goes at its own time instead. A frame of one refresh only; a cap of two refreshes or more keeps its cadence by the grid.
+  if (previous && refreshes == 1 && release > previous + frame && NoLateSnapOn())
+    return std::max(now, previous + frame);  // not anchored: off the grid, as a late frame's release
   const uint64_t wait = release - now;
   if (wait > g_release_wait_max_ns.load(std::memory_order_relaxed))
     g_release_wait_max_ns.store(wait, std::memory_order_relaxed);
