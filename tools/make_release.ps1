@@ -56,6 +56,8 @@ $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
 if (-not $gh) {
     $local = Join-Path $root "..\tools\gh\bin\gh.exe"
     if (Test-Path $local) { $gh = $local }
+  $local2 = Join-Path $root "..\toolchain\gh\bin\gh.exe"  # the maintainer PC's portable gh (2026-12-14)
+  if (-not $gh -and (Test-Path $local2)) { $gh = $local2 }
 }
 if (-not $gh) { Stop-Release "the GitHub CLI (gh) is not installed: https://cli.github.com/ , then 'gh auth login'" }
 
