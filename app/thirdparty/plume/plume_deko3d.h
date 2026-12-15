@@ -392,6 +392,9 @@ namespace plume {
         DkColorWriteState colorWrite{};
         DkBlendState blend[8]{};
         uint32_t blendWords[8][7]{}; // the IndependentBlend registers written again (deko3d 0.5.0's FuncAlphaDst)
+        // dmc_devil-nx (Deko3DOptions::blendWordsNeeded): bit i, target i blends with an alpha destination factor other
+        // than its colour one (the only case deko3d 0.5.0's FuncAlphaDst gets wrong).
+        uint32_t blendWordsMask = 0;
         DkDepthStencilState depthStencil{};
         uint8_t stencilReadMask = 0xFF, stencilWriteMask = 0xFF, stencilReference = 0;
         float depthBias = 0.0f, depthBiasClamp = 0.0f, slopeScaledDepthBias = 0.0f;
@@ -611,6 +614,7 @@ namespace plume {
         // sasrt-nx (2026-11-08, Deko3DOptions::sameTargetsKept): the serial of the framebuffer whose targets the GPU has
         // bound in this list (0: unknown).
         uint64_t boundTargetsSerial = 0;
+        uint8_t srgbSet = 0xFFu;  // dmc_devil-nx (Deko3DOptions::srgbRegisterKept): 0x56E as last written; 0xFF: unknown
         // sasrt-nx (2026-11-08, sasrt_gpu_clip_spec): SET_USER_CLIP_ENABLE as this list last wrote it (-1: plume does not
         // write it, Deko3DOptions::userClipEnable -1).
         int boundUserClip = -1;
@@ -1301,6 +1305,15 @@ namespace plume {
         // object whose targets this list bound last (a framebuffer's views never change, and one in use is alive) does
         // not bind them again: the renderer asks for its targets again after every compute dispatch and resolve.
         bool sameTargetsKept = false;
+        // dmc_devil-nx (e3cbf45e, its #15 / #60 "blendWordsMask"; dmc_deko3d_blend_words_needed): a pipeline's blend group
+        // writes a target's IndependentBlend registers again (blendWords) only when its alpha destination factor differs
+        // from its colour one. deko3d 0.5.0 writes the colour destination factor into FuncAlphaDst; where the two are
+        // the same factor that is already right. The same registers. Off: all targets' again, as before.
+        bool blendWordsNeeded = false;
+        // dmc_devil-nx (its #15 / #60 "srgb dedupe"; dmc_deko3d_srgb_register_kept): the framebuffer sRGB register (0x56E,
+        // which deko3d never writes) written at a framebuffer bind only when the list's last value differs (unknown at
+        // the list's begin). The same register. Off: at every bind, as before.
+        bool srgbRegisterKept = false;
         // sasrt-nx (2026-11-08, sasrt_gpu_seed_no_lead_wait / sasrt_gpu_convert_lead_wait): the constant cache dropped at
         // the start of every command list. A compute dispatch's push constants are fresh transient memory (an address
         // no earlier read of this recording used), but the list's last recording read the same addresses; deko3d drops

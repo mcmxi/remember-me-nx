@@ -69,6 +69,18 @@ REXCVAR_DEFINE_BOOL(lo_deko3d_relaxed_descriptor_counters, true, "Banjo/Enhancem
                     "increments, so the write does not wait for its store into the uncached descriptor memory to drain. "
                     "false: the ordered increments as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// dmc_devil-nx (e3cbf45e, its audited "pixel-identical" #15 / #60): plume_deko3d.h Deko3DOptions::blendWordsNeeded and
+// ::srgbRegisterKept. The same registers in the GPU either way: fewer command words a pipeline or framebuffer change.
+// Gears-NX port 351 (REF references/Gears-NX/app/src/renut_engine/gpu/banjo_renut_deko3d.cpp:80-93, :918-919).
+REXCVAR_DEFINE_BOOL(dmc_deko3d_blend_words_needed, true, "Banjo/Enhancements",
+                    "deko3d (from dmc_devil-nx): a blend state's per-target registers written again only for targets "
+                    "whose alpha destination factor differs from the colour one (deko3d 0.5.0's FuncAlphaDst fault). "
+                    "The same state. false: every target's again, as before. Read at start")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(dmc_deko3d_srgb_register_kept, true, "Banjo/Enhancements",
+                    "deko3d (from dmc_devil-nx): the framebuffer sRGB register written at a framebuffer bind only when "
+                    "it changes within the command list. The same state. false: at every bind, as before. Read at start")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 #if defined(PLUME_DEKO3D)
 #include <plume_deko3d.h>
@@ -717,6 +729,8 @@ void InstallShaderCache() {
   options.mergeBarriers = Deko3DBarrierMergeOn();  // banjo-nx (2026-10-19, GPU)
   options.leanBarriers = Deko3DBarrierLeanOn();
   options.copyRunBarriers = REXCVAR_GET(banjo_deko3d_copy_run_barriers);  // port 161 (from fnxf_xiii)
+  options.blendWordsNeeded = REXCVAR_GET(dmc_deko3d_blend_words_needed);  // dmc_devil-nx
+  options.srgbRegisterKept = REXCVAR_GET(dmc_deko3d_srgb_register_kept);  // dmc_devil-nx
   options.swapInterval = uint32_t(std::clamp<int32_t>(REXCVAR_GET(banjo_deko3d_swap_interval), 1, 4));  // port 165
   options.asyncVariants = Deko3DAsyncVariantsOn();  // banjo-nx (2026-10-21)
   // The uam thread on the background compile core, below the game's threads (2026-10-18).
