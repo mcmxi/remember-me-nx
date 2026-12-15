@@ -582,6 +582,12 @@ inline bool RsIdWaysOn() {
   static const bool on = REXCVAR_GET(deadpool_rs_id_4way);
   return on;
 }
+// deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): SetUserClipPlane below.
+REXCVAR_DEFINE_BOOL(deadpool_clip_plane_skip, true, "Banjo/Enhancements",
+                    "deadpool-nx (exact): a draw without a user clip plane leaves the persistent shared block's plane "
+                    "words alone when they are zeros already (the last draw had none either), instead of setting zeros "
+                    "over zeros at every draw. false: set at every draw, the base's")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // banjo-nx (2026-10-28): NOT slower after all. night_gpu4's +2.4 / +1.7 ms were
 // 15 s samples inside the noise (A/B 1, a no-op on the Switch, measured +1.8 /
 // +1.3 ms in night_gpu5's first run). night_gpu5's check (four-core, 30 s
@@ -5051,13 +5057,18 @@ inline void SetLoopConstants(SharedConstants &sc, const d3d::Device &dev) {
 // zeros (a distance of 0 clips nothing). Plane 0 only, all those games use; the
 // log says if a draw asks for more. Bit 16 of PA_CL_CLIP_CNTL is clip_disable,
 // as the emulated GPU reads it.
+// deadpool-nx (deadpool_clip_plane_skip): g_draw_sc's plane 0 is not zeros (InitDrawSharedLocked clears it with the block).
+bool g_draw_sc_clip_plane = false;
 inline void SetUserClipPlane(SharedConstants &sc, const d3d::Device &dev,
                              uint64_t vs_hash) {
-  float plane[4] = {};
+  static const bool skip = REXCVAR_GET(deadpool_clip_plane_skip);
   const u32 clip_control = dev.m_ControlPacket.ClipControl;
   const u32 bits = clip_control & 0x3Fu;
-  if (bits && !(clip_control & 0x10000u) &&
-      banjo::renut_gpu::UserClipPlaneOn()) {
+  const bool active = bits && !(clip_control & 0x10000u) && banjo::renut_gpu::UserClipPlaneOn();
+  if (skip && !active && &sc == &g_draw_sc && !g_draw_sc_clip_plane)
+    return; // deadpool-nx: zeros there already
+  float plane[4] = {};
+  if (active) {
     if (bits & 1u) {
       for (u32 i = 0; i < 4; ++i)
         plane[i] = float(dev.m_ClipPlanes[0][i]);
@@ -5074,6 +5085,8 @@ inline void SetUserClipPlane(SharedConstants &sc, const d3d::Device &dev,
     }
   }
   SetShared(sc, sc.user_clip_planes[0], plane);
+  if (skip && &sc == &g_draw_sc)
+    g_draw_sc_clip_plane = active && (bits & 1u); // deadpool-nx: plane 0 set (not zeros)
 }
 
 inline bool PersistentSharedVerifyOn() {
@@ -6386,6 +6399,7 @@ inline u32 last_dim(const SharedConstants &sc, u32 r) {
   g_draw_sc.flt_max = std::numeric_limits<float>::max();
   g_draw_sc_track = {};
   g_draw_sc_track.ready = true;
+  g_draw_sc_clip_plane = false; // deadpool-nx (deadpool_clip_plane_skip): the memset above
   g_sc_dirty = kAllSharedLines;
 }
 [[gnu::always_inline]] inline SharedConstants &DrawSharedLocked() {
