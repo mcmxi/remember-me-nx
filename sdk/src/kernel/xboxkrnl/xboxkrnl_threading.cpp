@@ -1187,23 +1187,117 @@ void KfRaiseIrql_raw(PPCContext& ctx, uint8_t* base) {
   ctx.r3.u64 = static_cast<uint32_t>(old_irql);
 }
 
+// Port 422 (2026-11-30; Theft4-NX's direct spin locks, its U25 commit 877c7a52): the four spin-lock raw bodies below
+// are reached from the generated code only (REX_HOOK_RAW at the end of this file), with the calling thread's own
+// context, where port 201's IsCurrentGuestContext is always true but costs two ThreadState::Get a call (Theft4's
+// console profile of its audio mixer: the spin-lock calls ~6 % of the samples, most of it that check). With the key
+// they take the PCR at the caller's r13 directly: the same IRQL reads and writes, the same owner word, the same r3,
+// and the lock word through the same rex::thread::atomic_cas / atomic_store_release as xeKeKf* (their ordering and
+// g_rex_atomic_legacy_barrier as before; Theft4's own acquire / release atomics are not taken). The host paths
+// (xeKeKf* from XThread::EnqueueApc and the _entry shims) keep port 201's check. Off the Switch the check stays as a
+// debug check of what the direct path assumes (r13 is the calling thread's PCR): a context that is not the thread's own
+// and whose r13 is not the thread's either is logged once and takes port 201's path. A copy of the thread's own
+// context (rex::CallFrame, e.g. the game menu's guest calls in cvar_menu.cpp: r13 copied from the thread's) passes, so
+// the PC runs what the Switch runs there (port 201 gave it the owner 0xFFFFFFFF and no IRQL change). Key off: xeKeKf*,
+// as before.
+REXCVAR_DEFINE_BOOL(kernel_spinlock_raw_direct, true, "Kernel",
+                    "The spin-lock exports' raw bodies (called from the game's code with its own context) take the PCR "
+                    "from the caller's r13 without port 201's own-context check, two thread-state lookups a call; "
+                    "off the Switch a check still runs: an r13 that is not the calling thread's PCR is logged once and "
+                    "takes port 201's path. false: through xeKeKfAcquireSpinLock / xeKeKfReleaseSpinLock, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace {
+// Port 422: true when the raw body may take the caller's r13 as its own PCR.
+// Port 455 (2026-11-30; found by the review of the day's ports): the key latched in a plain byte (2: not read yet), not
+// a function-local static: the SDK builds with thread-safe statics, so that was a load-acquire and a branch on every
+// guest spin-lock call. A late latch is the same: both paths do the same on the caller's own context.
+std::atomic<uint8_t> g_spin_direct{2};
+[[gnu::noinline]] bool LatchSpinDirect() {
+  const bool on = REXCVAR_GET(kernel_spinlock_raw_direct);
+  g_spin_direct.store(on ? 1 : 0, std::memory_order_relaxed);
+  return on;
+}
+[[gnu::always_inline]] inline bool RawSpinDirect([[maybe_unused]] PPCContext& ctx) {
+  const uint8_t latched = g_spin_direct.load(std::memory_order_relaxed);
+  const bool direct = latched == 2 ? LatchSpinDirect() : latched != 0;
+  if (!direct) return false;
+#if !defined(__SWITCH__)
+  if (!IsCurrentGuestContext(&ctx)) [[unlikely]] {
+    runtime::ThreadState* const ts = runtime::ThreadState::Get();
+    const PPCContext* const own = ts ? ts->context() : nullptr;
+    if (!own || static_cast<uint32_t>(own->r13.u64) != static_cast<uint32_t>(ctx.r13.u64)) {
+      static std::atomic<bool> logged{false};
+      if (!logged.exchange(true, std::memory_order_relaxed))
+        REXKRNL_WARN("kernel_spinlock_raw_direct: a spin-lock export reached with r13 {:08X}, not the calling "
+                     "thread's PCR ({:08X}): port 201's path taken (logged once)",
+                     static_cast<uint32_t>(ctx.r13.u64), own ? static_cast<uint32_t>(own->r13.u64) : 0u);
+      return false;
+    }
+  }
+#endif
+  return true;
+}
+
+// xeKeKfAcquireSpinLock's lock word for its own context (pcr_addr: the caller's r13).
+[[gnu::always_inline]] inline void RawSpinAcquire(X_KSPINLOCK* lock, uint32_t pcr_addr) {
+  const uint32_t self = rex::byte_swap(pcr_addr);
+  assert_true(lock->prcb_of_owner.value != self);  // self-deadlock detection
+  while (!rex::thread::atomic_cas(0u, self, &lock->prcb_of_owner.value)) {
+    rex::thread::MaybeYield();
+  }
+}
+
+// xeKeKfReleaseSpinLock's lock word for its own context.
+[[gnu::always_inline]] inline void RawSpinRelease(X_KSPINLOCK* lock, [[maybe_unused]] uint32_t pcr_addr) {
+  assert_true(lock->prcb_of_owner == pcr_addr);
+  rex::thread::atomic_store_release(0u, &lock->prcb_of_owner.value);
+}
+}  // namespace
+
 void KfAcquireSpinLock_raw(PPCContext& ctx, uint8_t* base) {
   auto* lock = rex::memory::GuestPtr<X_KSPINLOCK*>(base, ctx.r3.u32);
+  if (RawSpinDirect(ctx)) {  // port 422: xeKfRaiseIrql(IRQL_DISPATCH), then the lock
+    const uint32_t pcr_addr = static_cast<uint32_t>(ctx.r13.u64);
+    auto* pcr = rex::memory::GuestPtr<X_KPCR*>(base, pcr_addr);
+    const uint8_t old_irql = pcr->current_irql;
+    pcr->current_irql = IRQL_DISPATCH;
+    RawSpinAcquire(lock, pcr_addr);
+    ctx.r3.u64 = static_cast<uint32_t>(old_irql);
+    return;
+  }
   ctx.r3.u64 = xeKeKfAcquireSpinLock(&ctx, lock);
 }
 
 void KfReleaseSpinLock_raw(PPCContext& ctx, uint8_t* base) {
   auto* lock = rex::memory::GuestPtr<X_KSPINLOCK*>(base, ctx.r3.u32);
+  if (RawSpinDirect(ctx)) {  // port 422: the lock, then xeKfLowerIrql below IRQL_DISPATCH
+    const uint32_t pcr_addr = static_cast<uint32_t>(ctx.r13.u64);
+    const uint32_t old_irql = ctx.r4.u32;
+    RawSpinRelease(lock, pcr_addr);
+    if (old_irql < IRQL_DISPATCH) {
+      rex::memory::GuestPtr<X_KPCR*>(base, pcr_addr)->current_irql = static_cast<uint8_t>(old_irql);
+    }
+    return;
+  }
   xeKeKfReleaseSpinLock(&ctx, lock, ctx.r4.u32);
 }
 
 void KeAcquireSpinLockAtRaisedIrql_raw(PPCContext& ctx, uint8_t* base) {
   auto* lock = rex::memory::GuestPtr<X_KSPINLOCK*>(base, ctx.r3.u32);
+  if (RawSpinDirect(ctx)) {  // port 422 (no IRQL change; r3 left as it was, as before)
+    RawSpinAcquire(lock, static_cast<uint32_t>(ctx.r13.u64));
+    return;
+  }
   xeKeKfAcquireSpinLock(&ctx, lock, false);
 }
 
 void KeReleaseSpinLockFromRaisedIrql_raw(PPCContext& ctx, uint8_t* base) {
   auto* lock = rex::memory::GuestPtr<X_KSPINLOCK*>(base, ctx.r3.u32);
+  if (RawSpinDirect(ctx)) {  // port 422 (no IRQL change)
+    RawSpinRelease(lock, static_cast<uint32_t>(ctx.r13.u64));
+    return;
+  }
   xeKeKfReleaseSpinLock(&ctx, lock, 0, false);
 }
 
