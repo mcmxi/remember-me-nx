@@ -38,7 +38,15 @@
 #include "renut_engine/gpu/render/surfaces.h"
 #include "renut_engine/gpu/backend/video.h"
 #include "profiler/profiler.h"  // katamari-nx: the frame boundary at Present
+#include <rex/cvar.h>
 #include <atomic>
+
+// deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): D3DDevice_DrawIndexedVerticesUP below.
+REXCVAR_DEFINE_BOOL(deadpool_up_min_vertex, true, "Banjo/Enhancements",
+                    "deadpool-nx (exact for legal indices): DrawIndexedVerticesUP copies the NumVertices vertices from "
+                    "MinVertexIndex on (the base vertex -MinVertexIndex), not MinVertexIndex + NumVertices from vertex 0, "
+                    "and a draw with no vertex or no index is not queued. false: as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 using namespace renut::gpu;
 
@@ -194,15 +202,22 @@ void D3DDevice_DrawIndexedVerticesUP_hook(u32 device, u32 primitive, u32 min_ver
                                           u32 index_format, u32 vertex_data, u32 stride) {
   if (!Active() || !index_data || !vertex_data)
     return;
+  // deadpool-nx (deadpool_up_min_vertex): the vertices the indices can name only (D3D: MinVertexIndex <= every index <
+  // MinVertexIndex + NumVertices); BindStreams reads from base vertex + the lowest index, the same vertex as before.
+  static const bool up_min_vertex = REXCVAR_GET(deadpool_up_min_vertex);
+  if (up_min_vertex && (!num_vertices || !index_count))
+    return;
   DrawCall call;
   call.primitive = primitive;
   call.indexed = true;
+  if (up_min_vertex)
+    call.base_vertex = -i32(min_vertex);
   call.count = index_count;
   call.up_indices = GuestPtr<const u8>(index_data);
   call.up_indices_32 = (index_format & 4) != 0;  // D3DFMT_INDEX32
-  call.up_vertices = GuestPtr<const u8>(vertex_data);
+  call.up_vertices = GuestPtr<const u8>(up_min_vertex ? vertex_data + min_vertex * stride : vertex_data);
   call.up_stride = stride;
-  call.up_vertex_count = min_vertex + num_vertices;
+  call.up_vertex_count = up_min_vertex ? num_vertices : min_vertex + num_vertices;
   const u32 vertex_bytes = call.up_vertex_count * stride;
   const u32 index_bytes = index_count * (call.up_indices_32 ? 4 : 2);
   if (IsRecordingCommandBuffer(device))
