@@ -176,6 +176,11 @@ REXCVAR_DEFINE_STRING(
 REXCVAR_DEFINE_STRING(input_play, "", "Input",
                       "Play this recorded file (input_record) back as pad 1, "
                       "starting at the next MINUS press");
+// Remember Me (2026-12-15, gate 7): scripted Ryujinx runs without focus. Ryujinx's keyboard (the MINUS that starts a
+// replay) only reaches an emulator window that has focus; input_script has no such need. With this set, the replay
+// starts by itself this many seconds after the pad poll first runs (after the input_script that loads the checkpoint).
+REXCVAR_DEFINE_INT32(input_play_start_s, 0, "Input",
+                     "Start the input_play replay by itself this many seconds after boot (0 = only at MINUS)");
 
 namespace rex::ui {
 // rex/ui/overlay/debug_overlay.h (not included here because it pulls in ImGui).
@@ -861,8 +866,8 @@ struct RouteState {
   bool configured = false;
   std::string record_path, play_path;
   FILE *record = nullptr;
-  bool recording = false, playing = false, minus_before = false;
-  uint64_t start_tick = 0, last_flush_tick = 0;
+  bool recording = false, playing = false, minus_before = false, auto_done = false;
+  uint64_t start_tick = 0, last_flush_tick = 0, boot_tick = 0;
   RouteSample last{};
   std::vector<RouteSample> samples;
   size_t next = 0;
@@ -883,6 +888,7 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
   RouteState &r = route_;
   if (!r.configured) {
     r.configured = true;
+    r.boot_tick = armGetSystemTick();
     r.record_path = REXCVAR_GET(input_record);
     r.play_path = REXCVAR_GET(input_play);
     if (!r.play_path.empty()) {
@@ -939,7 +945,11 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
     }
   }
   if (!r.play_path.empty() && !r.samples.empty()) {
-    if (minus_pressed && !r.playing) {
+    const int32_t auto_s = REXCVAR_GET(input_play_start_s);
+    const bool auto_start = auto_s > 0 && !r.auto_done &&
+                            armTicksToNs(armGetSystemTick() - r.boot_tick) >= uint64_t(auto_s) * 1000000000ull;
+    if (auto_start) r.auto_done = true;
+    if ((minus_pressed || auto_start) && !r.playing) {
       r.playing = true;
       r.next = 0;
       r.current = RouteSample{};
