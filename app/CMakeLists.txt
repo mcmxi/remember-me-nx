@@ -245,6 +245,7 @@ set(RENUT_SOURCES
     src/ue3_keys.cpp
     src/cpu/rm_diag_copy.cpp
     src/cpu/rm_test_play.cpp
+    src/me/rm_system_settings.cpp
     src/profiler/banjo_pc_profiler.cpp
     # PNG captures of the presented game image (nfsmw_captura_cada_s), from nfsmw-nx: for testing.
     src/native/nfsmw_nativo_captura.cpp

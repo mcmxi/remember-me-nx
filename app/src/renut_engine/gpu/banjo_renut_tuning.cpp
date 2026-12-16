@@ -48,6 +48,7 @@
 
 // kameo-nx (2026-11-05): the latency test's clock, at the end of this file.
 void BanjoTlbTestTick();
+void RmSettingsReadbackTick();  // src/me/rm_system_settings.cpp
 
 #include "cpu/banjo_enhancements.h"
 #include "renut_engine/gpu/sasrt_gpu_round.h"  // sasrt-nx (2026-11-08)
@@ -1370,6 +1371,7 @@ void StatsGameFrame() {
   if (const uint64_t us = g_last_report_us.load(std::memory_order_relaxed))
     REXLOG_INFO("[renut] the last 10 s report took {:.2f} ms on the game thread (blur-nx audit #31)", double(us) / 1000.0);
   BanjoTlbTestTick();
+  RmSettingsReadbackTick();  // src/me/rm_system_settings.cpp: once, 60 s in, the live UE3 settings
   // banjo-nx (2026-10-22): the native copies' report (app/src/cpu/banjo_hot_guest.cpp) comes with this one: without
   // a guard (direct dispatch) no hook calls it any more.
   banjo::hot::Report();
