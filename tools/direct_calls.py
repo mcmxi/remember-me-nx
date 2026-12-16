@@ -49,6 +49,10 @@ CODE_SUFFIXES = ('.cpp', '.cc', '.c', '.h', '.hpp', '.inc')
 
 
 def CodeOnly(text):
+    # Remember Me (2026-12-16): a diagnostic hook compiled out by default (app/src/cpu/rm_diag_copy.cpp, CMake
+    # RM_DIAG_COPY) is not a hook unless this runs with RM_DIAG_COPY=1.
+    if os.environ.get('RM_DIAG_COPY') != '1':
+        text = re.sub(r'(?ms)^#else  // RM_DIAG_COPY$.*?^#endif  // RM_DIAG_COPY$', ' ', text)
     text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
     text = re.sub(r'//[^\n]*', ' ', text)
     return re.sub(r'__imp__sub_[0-9A-Fa-f]{8}', ' ', text)

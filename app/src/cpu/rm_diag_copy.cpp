@@ -1,13 +1,21 @@
 // remember-me-nx (2026-12-08): diagnostic for textures scrambled in guest memory (playbooks\ESCALATE.md). Off by default.
 // rm_diag_copy_check: after each of the game's block copies the destination is compared with the source; the copies are
 // also kept in a ring, so the texture upload dump can say which copies wrote a texture.
+// Gate 7 (2026-12-16): compiled out unless the CMake option RM_DIAG_COPY is ON. Switched off at run time, the
+// wrapper alone was still 1.06 % of the render thread's samples (playbooks\g7_codegen_waste.md step 0). To use it:
+// configure with -DRM_DIAG_COPY=ON and run RM_DIAG_COPY=1 python tools\post_codegen.py, so the game's calls go
+// through the hooks again (tools/direct_calls.py leaves the block below out of its scan otherwise).
+#include <cstdint>
+
+#ifndef RM_DIAG_COPY
+void RmDiagCopiesInto(const char*, uint32_t, uint32_t) {}
+#else  // RM_DIAG_COPY
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/ppc.h>
 
 #include <atomic>
-#include <cstdint>
 #include <cstring>
 
 REXCVAR_DEFINE_BOOL(rm_diag_copy_check, false, "RememberMe/Diagnostics",
@@ -82,3 +90,4 @@ void RmDiagCopiesInto(const char* name, uint32_t physical, uint32_t bytes) {
   }
   if (!shown) REXLOG_INFO("[rm copy] {}: no copy into {:08X} in the last {}", name, physical, end < kRing ? end : kRing);
 }
+#endif  // RM_DIAG_COPY

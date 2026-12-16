@@ -143,6 +143,10 @@ endif()
 # renut-ultimate (2026-11-14, port 140; blur-nx's #66, exact): the generated tree's store cards by the copies' rule
 # (tools/store_cards.py: only the pages whose cards Renut reads, a card written only when not set yet). ON, as in
 # blur-nx's every build; OFF: every store marks its card as before.
+option(RM_DIAG_COPY "Build the game's block-copy diagnostic (rm_diag_copy_check, src/cpu/rm_diag_copy.cpp)" OFF)
+if(RM_DIAG_COPY)
+    add_compile_definitions(RM_DIAG_COPY)
+endif()
 option(BLUR_CARD_VIEWS_ONLY "The generated tree's store cards only for Renut's views, written only when set (exact)" ON)
 if(BLUR_CARD_VIEWS_ONLY)
     add_compile_definitions(REX_CARD_VIEWS_ONLY)
