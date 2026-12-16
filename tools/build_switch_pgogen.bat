@@ -12,5 +12,5 @@ set "BUILD_DIR=%~dp0..\app\out\switch-pgogen"
 if "%RENUT%"=="" set "RENUT=ON"
 if "%LTO_JOBS%"=="" set "LTO_JOBS=12"
 rem IN_PLACE unset: a new folder has the copies in place (SASRT_HOT_IN_PLACE ON, as app\out\switch-lto), so the profile is pgo-inplace\.
-set "CMAKE_EXTRA=-DBANJO_PGO=generate -DBANJO_SWITCH_LTO=ON -DBANJO_SWITCH_LTO_JOBS=%LTO_JOBS%"
+set "CMAKE_EXTRA=-DBLUR_CARD_VIEWS_ONLY=OFF -DBANJO_PGO=generate -DBANJO_SWITCH_LTO=ON -DBANJO_SWITCH_LTO_JOBS=%LTO_JOBS%"
 call "%~dp0build_switch.bat" %*

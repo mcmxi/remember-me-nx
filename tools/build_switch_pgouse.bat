@@ -11,5 +11,5 @@ setlocal
 set "BUILD_DIR=%~dp0..\app\out\switch-pgouse"
 if "%RENUT%"=="" set "RENUT=ON"
 if "%LTO_JOBS%"=="" set "LTO_JOBS=12"
-set "CMAKE_EXTRA=-DBANJO_PGO=use -DBANJO_SWITCH_LTO=ON -DBANJO_SWITCH_LTO_JOBS=%LTO_JOBS%"
+set "CMAKE_EXTRA=-DBLUR_CARD_VIEWS_ONLY=OFF -DBANJO_PGO=use -DBANJO_SWITCH_LTO=ON -DBANJO_SWITCH_LTO_JOBS=%LTO_JOBS%"
 call "%~dp0build_switch.bat" %*
