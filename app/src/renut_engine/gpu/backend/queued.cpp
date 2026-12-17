@@ -144,6 +144,13 @@ REXCVAR_DEFINE_BOOL(banjo_renut_deferred_chain, false, "Banjo/Enhancements",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace renut::gpu {
+// remember-me-nx (2026-12-17, d3d/hooks/state.cpp rm_occlusion_census / rm_occlusion_history): the draws inside an open
+// occlusion query, and the Begin*Vertices data (the box) hashed into its identity.
+namespace native {
+extern std::atomic<bool> g_occlusion_census_open;
+void NoteOcclusionDraw();
+void NoteOcclusionVertices(const u8 *vertices, u32 bytes, const u8 *indices, u32 index_bytes);
+}  // namespace native
 
 namespace {
 
@@ -1202,6 +1209,8 @@ void QueueDraw(u32 device_va, const DrawCall &call, u32 up_vertex_bytes, u32 up_
   } hb_scope{::renut::gpu::host_batch::CensusOn(),
              ::renut::gpu::host_batch::CensusOn() ? ::renut::gpu::host_batch::Ticks() : 0};
   NoteDrawer(device_va);  // blur-nx (2026-11-13, M-31's census)
+  if (native::g_occlusion_census_open.load(std::memory_order_relaxed))
+    native::NoteOcclusionDraw();  // remember-me-nx (2026-12-17)
   const bool deltas = DeltasOn();  // bangaio-nx (2026-10-29, ARM): its static's guard read once, not three times
   if (deltas && DeltaPrefetchOn())
     PrefetchDeltaLines(device_va);  // bangaio-nx (2026-10-29, v6)
@@ -1237,6 +1246,8 @@ void QueueDraw(u32 device_va, const DrawCall &call, u32 up_vertex_bytes, u32 up_
 void QueueDeferredDraw(u32 device_va, const DrawCall &call, const u8 *scratch, u32 bytes,
                        const u8 *index_scratch, u32 index_bytes) {
   NoteDrawer(device_va);  // blur-nx (2026-11-13, M-31's census)
+  if (native::g_occlusion_census_open.load(std::memory_order_relaxed))
+    native::NoteOcclusionDraw();  // remember-me-nx (2026-12-17)
   FlushDeferredVertices(device_va);
   RunReadyCallbacks();
   // banjo-nx (2026-10-20, from futari-nx, banjo_renut_deferred_chain): a Begin*Vertices draw of the chain too. Made under
@@ -1332,6 +1343,9 @@ void FlushDeferredVertices(u32 device_va) {
   // blur-nx (2026-11-13, #52's census): the vertex bytes the flush copies (a scratch ring could leave them in place).
   g_deferred_vertex_bytes.fetch_add(deferred.bytes + deferred.index_bytes, std::memory_order_relaxed);
   g_deferred_vertex_draws.fetch_add(1, std::memory_order_relaxed);
+  if (native::g_occlusion_census_open.load(std::memory_order_relaxed))  // remember-me-nx (2026-12-17): the box's data
+    native::NoteOcclusionVertices(deferred.scratch, deferred.bytes, deferred.index_bytes ? deferred.index_scratch : nullptr,
+                                  deferred.index_bytes);
   QueueCapture(deferred.capture);
   if (chain.owns_lock() && g_delta.deferred_device == device_va)
     g_delta.deferred_device = 0;  // blur-nx (2026-11-13, #51): its delta queued; the chain is free for any device

@@ -34,8 +34,10 @@
 #include <mutex>
 #include <unordered_map>
 #include <algorithm>
+#include <deque>
 
 using namespace renut::gpu;
+extern std::atomic<uint64_t> g_banjo_game_frames;  // ue3_keys.cpp: game frames swapped (D3DDevice_Swap_hook)
 
 namespace {
 
@@ -359,6 +361,30 @@ REXCVAR_DEFINE_INT32(gears_occlusion_fake_samples, 1000, "Gears/Debug",
                      "everything a query tests)")
     .range(0, 1000000)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// remember-me-nx (2026-12-17, ESCALATE occlusion attempt 3): Mass Effect's latency-1 history
+// (references/masseffect-nx-upstream/docs/occlusion-queries.md section D; code masseffect_native_targets.cpp:3687-3787
+// QueryEndLatent / PruneOcclusionHistory / FoldOcclusionHistory, cvars me_native_system.cpp:174-191), on top of
+// gears_occlusion_real. Identity = ME's history key 1 (box content): a hash of the vertex data the query's draws upload
+// (UE3 draws its boxes with Begin*Vertices from world-space corners), not the query object (UE3 pools those).
+REXCVAR_DEFINE_BOOL(rm_occlusion_census, false, "RememberMe/Debug",
+                    "Occlusion census (gears_occlusion_real): per query, answered in time or late, what the GPU said "
+                    "later for the late ones (0 samples = drawn only because the answer was late), and what the box "
+                    "history would have answered; a [rm] occlusion census line every 5,000 GetData calls")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(rm_occlusion_history, 0, "RememberMe/Graphics",
+                     "1: an occlusion query whose GPU count is not in yet is answered 0 samples (hidden) when the same "
+                     "box (hash of its vertex data) had rm_occlusion_hidden_after zero results in a row, the last one "
+                     "issued at most rm_occlusion_max_age frames ago (Mass Effect's query mode 3); 0: 'visible' as before")
+    .range(0, 1)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(rm_occlusion_hidden_after, 2, "RememberMe/Graphics",
+                     "rm_occlusion_history: zero results in a row before a late query reads hidden (ME's default 2)")
+    .range(1, 16)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(rm_occlusion_max_age, 4, "RememberMe/Graphics",
+                     "rm_occlusion_history: a box result older than this many game frames is not used (ME's default 4)")
+    .range(1, 120)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 namespace renut::gpu::native {
 namespace {
 constexpr u32 kQueryFakeSamples = 1000;  // the SDK's query_occlusion_fake_sample_count
@@ -391,7 +417,178 @@ struct OcclusionPair {
 std::unordered_map<u32, OcclusionPair> g_occlusion_queries;  // by query object; g_occlusion_mutex
 u32 g_occlusion_next = 0;
 std::atomic<uint64_t> g_occlusion_counts[4];  // answered with a count above 0, with 0, not in yet, without a pair
+
+// remember-me-nx (2026-12-17): the census and the box history (rm_occlusion_census / rm_occlusion_history). All under
+// g_occlusion_mutex except t_census (the thread that issues the query and draws its box: UE3's rendering thread).
+bool CensusOn() {
+  static const bool on = REXCVAR_GET(rm_occlusion_census) || REXCVAR_GET(rm_occlusion_history) != 0;
+  return on;
+}
+struct CensusOpen {
+  bool open = false;
+  u32 query = 0;
+  u32 draws = 0;   // draws queued between BEGIN and END
+  u32 hashed = 0;  // of them, Begin*Vertices draws whose vertex data went into the hash
+  uint64_t hash = 0;
+};
+thread_local CensusOpen t_census;
+enum Verdict : u8 { kVerdictNone, kVerdictUnknown, kVerdictStale, kVerdictVisible, kVerdictHidden };
+struct PairInfo {
+  uint64_t seq = 0;    // issue number (BEGIN), to tell a reused pair
+  uint64_t key = 0;    // box identity, 0 = none
+  uint64_t frame = 0;  // game frame of the END
+  u8 asked = 0;        // 0 not asked, 1 answered in time, 2 answered late
+  u8 verdict = kVerdictNone;  // the history's answer when it was asked late
+  bool pending = false;       // waiting for its GPU count to be folded
+};
+PairInfo g_pair_info[kOcclusionPairs];
+std::deque<std::pair<u32, uint64_t>> g_fold_fifo;  // (pair, seq) in END order = the GPU's order
+uint64_t g_occlusion_seq = 0;
+struct HistoryEntry {
+  uint64_t frame = 0;  // game frame of the folded issue's END
+  u32 last_nonzero = 0;
+  u32 zero_streak = 0;
+};
+std::unordered_map<uint64_t, HistoryEntry> g_history;              // box identity -> its results
+std::unordered_map<uint64_t, std::pair<u32, uint64_t>> g_key_last;  // box identity -> (query object, frame) of its last END
+uint64_t g_history_pruned = 0;
+enum Census {
+  kIssued,          // BEGINs
+  kNoIdentity,      // ENDs whose draws could not all be hashed (or none): never answered from the history
+  kDupInFrame,      // ENDs whose box identity was already issued this frame (two boxes alike: unsafe key)
+  kMovedObject,     // ENDs whose box identity came with another query object than last time (UE3's pooling)
+  kAskedInTime,     // first GetData of a query: the GPU's count was in
+  kAskedInTimeZero, //   of them 0 samples (culled)
+  kAskedLate,       // first GetData: not in yet ('visible')
+  kLateZero,        //   later folded with 0 samples: drawn only because the answer was late
+  kLateNonzero,     //   later folded with samples: really visible
+  kLateNeverIn,     //   never folded (pair reused or given up)
+  kHistUnknown,     // late, the history's verdict: no identity or no entry
+  kHistStale,       //   entry older than rm_occlusion_max_age
+  kHistVisible,     //   visible
+  kHistHidden,      //   hidden
+  kHistHiddenRight, //   hidden, and the GPU later said 0
+  kHistHiddenWrong, //   hidden, but the GPU later counted samples (would pop in)
+  kHistUsed,        // late answers given as 0 from the history (rm_occlusion_history 1)
+  kFolded,          // GPU counts folded into the history
+  kCensusCount
+};
+uint64_t g_census[kCensusCount];
+
+uint64_t CensusFrame() { return g_banjo_game_frames.load(std::memory_order_relaxed); }
+
+// A pair whose GPU count is no longer coming (its pair handed out again, or the FIFO gave up on it).
+void CensusDropLocked(PairInfo &pi) {
+  if (pi.pending && pi.asked == 2)
+    ++g_census[kLateNeverIn];
+  pi.pending = false;
+}
+
+// FoldOcclusionHistory (ME): in the GPU's order, every pair whose two reports are in.
+void CensusFoldLocked(const volatile uint64_t *words) {
+  while (!g_fold_fifo.empty()) {
+    const auto [pair, seq] = g_fold_fifo.front();
+    PairInfo &pi = g_pair_info[pair];
+    if (pi.seq != seq || !pi.pending) {
+      g_fold_fifo.pop_front();
+      continue;
+    }
+    const volatile uint64_t *w = words + size_t(pair) * 4;
+    if (!(w[1] && w[3])) {
+      if (g_occlusion_seq - seq < kOcclusionPairs / 2)
+        break;  // the GPU has not got there yet
+      CensusDropLocked(pi);  // never coming (a list without its reports?): do not block the rest
+      g_fold_fifo.pop_front();
+      continue;
+    }
+    const uint64_t a = w[0], b = w[2];
+    const u32 samples = b >= a ? u32(std::min<uint64_t>(b - a, 0xFFFFFFFFull)) : 1;
+    pi.pending = false;
+    g_fold_fifo.pop_front();
+    ++g_census[kFolded];
+    if (pi.asked == 2) {
+      ++g_census[samples ? kLateNonzero : kLateZero];
+      if (pi.verdict == kVerdictHidden)
+        ++g_census[samples ? kHistHiddenWrong : kHistHiddenRight];
+    }
+    if (!pi.key)
+      continue;
+    HistoryEntry &h = g_history[pi.key];
+    if (h.frame > pi.frame)
+      continue;  // a newer issue was folded already
+    h.frame = pi.frame;
+    if (samples) {
+      h.last_nonzero = samples;
+      h.zero_streak = 0;
+    } else if (h.zero_streak < UINT32_MAX) {
+      ++h.zero_streak;
+    }
+  }
+}
+
+// PruneOcclusionHistory (ME): entries no answer can use any more, every 64 frames; bounded tables.
+void CensusPruneLocked(uint64_t frame) {
+  if (frame - g_history_pruned < 64)
+    return;
+  g_history_pruned = frame;
+  static const uint64_t keep = std::max<uint64_t>(64, uint64_t(REXCVAR_GET(rm_occlusion_max_age)));
+  for (auto it = g_history.begin(); it != g_history.end();)
+    it = frame - it->second.frame > keep ? g_history.erase(it) : std::next(it);
+  for (auto it = g_key_last.begin(); it != g_key_last.end();)
+    it = frame - it->second.second > keep ? g_key_last.erase(it) : std::next(it);
+  if (g_history.size() > 65536)
+    g_history.clear();
+  if (g_key_last.size() > 65536)
+    g_key_last.clear();
+}
+
+// QueryEndLatent's answer part (ME), as a verdict.
+Verdict CensusVerdictLocked(uint64_t key, uint64_t frame) {
+  static const uint64_t max_age = uint64_t(REXCVAR_GET(rm_occlusion_max_age));
+  static const u32 hidden_after = u32(REXCVAR_GET(rm_occlusion_hidden_after));
+  if (!key)
+    return kVerdictUnknown;
+  const auto it = g_history.find(key);
+  if (it == g_history.end())
+    return kVerdictUnknown;
+  if (frame - it->second.frame > max_age)
+    return kVerdictStale;
+  return it->second.zero_streak >= hidden_after ? kVerdictHidden : kVerdictVisible;
+}
+
+uint64_t CensusMix(uint64_t h, uint64_t v) {
+  h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+  return h * 0xFF51AFD7ED558CCDull;
+}
 }  // namespace
+std::atomic<bool> g_occlusion_census_open{false};  // queued.cpp: a census query is open on some thread
+
+// queued.cpp, QueueDraw / QueueDeferredDraw: a draw inside the open query.
+void NoteOcclusionDraw() {
+  if (t_census.open)
+    ++t_census.draws;
+}
+
+// queued.cpp, FlushDeferredVertices: a Begin*Vertices draw's data, now copied (the box's world-space corners).
+void NoteOcclusionVertices(const u8 *vertices, u32 bytes, const u8 *indices, u32 index_bytes) {
+  if (!t_census.open)
+    return;
+  uint64_t h = CensusMix(t_census.hash, uint64_t(bytes) << 32 | index_bytes);
+  for (const auto &[p, n] : {std::pair{vertices, bytes}, std::pair{indices, index_bytes}}) {
+    if (!p)
+      continue;
+    u32 i = 0;
+    for (; i + 8 <= n; i += 8) {
+      uint64_t v;
+      std::memcpy(&v, p + i, 8);
+      h = CensusMix(h, v);
+    }
+    for (; i < n; ++i)
+      h = CensusMix(h, p[i]);
+  }
+  t_census.hash = h;
+  ++t_census.hashed;
+}
 bool g_occlusion_query_open = false;  // render thread: between a BEGIN and its END (draw.cpp keeps such draws)
 
 bool RealOcclusionOn() {
@@ -453,12 +650,46 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
       w[0] = w[1] = w[2] = w[3] = 0;
       g_occlusion_queries[query] = OcclusionPair{pair, false};
       index = pair * 2;
+      if (CensusOn()) {  // remember-me-nx (2026-12-17): census / box history
+        PairInfo &pi = g_pair_info[pair];
+        CensusDropLocked(pi);
+        pi = PairInfo{};
+        pi.seq = ++g_occlusion_seq;
+        ++g_census[kIssued];
+        t_census = CensusOpen{true, query, 0, 0, 0x6A09E667F3BCC908ull};
+        g_occlusion_census_open.store(true, std::memory_order_relaxed);
+      }
     } else {  // END
       const auto it = g_occlusion_queries.find(query);
       if (it == g_occlusion_queries.end() || it->second.ended)
         return;
       it->second.ended = true;
       index = it->second.pair * 2 + 1;
+      if (CensusOn()) {  // remember-me-nx (2026-12-17): the box identity, and the pair waits for its fold
+        PairInfo &pi = g_pair_info[it->second.pair];
+        const bool whole = t_census.open && t_census.query == query && t_census.draws &&
+                           t_census.hashed == t_census.draws;
+        const uint64_t frame = CensusFrame();
+        pi.key = whole ? (t_census.hash | 1) : 0;
+        pi.frame = frame;
+        pi.pending = true;
+        g_fold_fifo.push_back({it->second.pair, pi.seq});
+        if (!pi.key) {
+          ++g_census[kNoIdentity];
+        } else {
+          const auto [last, inserted] = g_key_last.try_emplace(pi.key, query, frame);
+          if (!inserted) {
+            if (last->second.second == frame)
+              ++g_census[kDupInFrame];
+            if (last->second.first != query)
+              ++g_census[kMovedObject];
+            last->second = {query, frame};
+          }
+        }
+        t_census.open = false;
+        g_occlusion_census_open.store(false, std::memory_order_relaxed);
+        CensusPruneLocked(frame);
+      }
     }
   }
   const bool begin = (flags & 2) != 0;
@@ -484,11 +715,13 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
     }
   }
   u32 samples = fallback;
+  bool in_time = false;
   if (!have || !words) {
     g_occlusion_counts[3].fetch_add(1, std::memory_order_relaxed);
   } else {
     const volatile uint64_t *w = words + size_t(pair) * 4;
     if (w[1] && w[3]) {
+      in_time = true;
       const uint64_t a = w[0], b = w[2];
       samples = b >= a ? u32(std::min<uint64_t>(b - a, 0xFFFFFFFFull)) : fallback;
       g_occlusion_counts[samples ? 0 : 1].fetch_add(1, std::memory_order_relaxed);
@@ -496,12 +729,58 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
       g_occlusion_counts[2].fetch_add(1, std::memory_order_relaxed);
     }
   }
+  // remember-me-nx (2026-12-17): census / box history. The first GetData of an issue is counted; a late one gets the
+  // history's verdict (and with rm_occlusion_history 1 a hidden verdict answers 0, on every GetData of that issue).
+  if (have && words && CensusOn()) {
+    static const bool use_history = REXCVAR_GET(rm_occlusion_history) != 0;
+    std::lock_guard lock(g_occlusion_mutex);
+    CensusFoldLocked(words);
+    PairInfo &pi = g_pair_info[pair];
+    if (!pi.asked) {
+      if (in_time) {
+        pi.asked = 1;
+        ++g_census[kAskedInTime];
+        if (!samples)
+          ++g_census[kAskedInTimeZero];
+      } else {
+        pi.asked = 2;
+        ++g_census[kAskedLate];
+        pi.verdict = CensusVerdictLocked(pi.key, CensusFrame());
+        ++g_census[pi.verdict == kVerdictHidden    ? kHistHidden
+                   : pi.verdict == kVerdictVisible ? kHistVisible
+                   : pi.verdict == kVerdictStale   ? kHistStale
+                                                   : kHistUnknown];
+        if (use_history && pi.verdict == kVerdictHidden)
+          ++g_census[kHistUsed];
+      }
+    }
+    if (use_history && pi.asked == 2 && pi.verdict == kVerdictHidden)
+      samples = 0;
+  }
   static std::atomic<uint32_t> calls{0};
-  if ((calls.fetch_add(1, std::memory_order_relaxed) + 1) % 5000 == 0)
+  if ((calls.fetch_add(1, std::memory_order_relaxed) + 1) % 5000 == 0) {
     RGPU_INFO("[gears] occlusion queries (gears_occlusion_real), so far: {} answered with the GPU's count ({} of them 0 "
               "samples: culled), {} not in yet (visible), {} without a pair (visible)",
               g_occlusion_counts[0].load() + g_occlusion_counts[1].load(), g_occlusion_counts[1].load(),
               g_occlusion_counts[2].load(), g_occlusion_counts[3].load());
+    if (CensusOn()) {
+      uint64_t c[kCensusCount];
+      size_t history = 0, fifo = 0;
+      {
+        std::lock_guard lock(g_occlusion_mutex);
+        std::copy(std::begin(g_census), std::end(g_census), c);
+        history = g_history.size();
+        fifo = g_fold_fifo.size();
+      }
+      RGPU_INFO("[rm] occlusion census, so far: frame {} issued {} no_identity {} dup_in_frame {} moved_object {} | "
+                "asked in_time {} in_time_zero {} late {} | late later: zero {} nonzero {} never {} | history verdict: "
+                "unknown {} stale {} visible {} hidden {} (right {} wrong {}) used {} | folded {} entries {} fifo {}",
+                CensusFrame(), c[kIssued], c[kNoIdentity], c[kDupInFrame], c[kMovedObject], c[kAskedInTime],
+                c[kAskedInTimeZero], c[kAskedLate], c[kLateZero], c[kLateNonzero], c[kLateNeverIn], c[kHistUnknown],
+                c[kHistStale], c[kHistVisible], c[kHistHidden], c[kHistHiddenRight], c[kHistHiddenWrong],
+                c[kHistUsed], c[kFolded], history, fifo);
+    }
+  }
   return samples;
 }
 
