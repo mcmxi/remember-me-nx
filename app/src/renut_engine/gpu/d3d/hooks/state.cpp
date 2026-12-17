@@ -489,24 +489,6 @@ uint64_t g_box_why[kBoxWhyCount];
 // and boxes per query draw (1..8): is the key stable but queried rarely, or does UE3's batching change it?
 uint64_t g_key_gap[8];
 uint64_t g_boxes_per_draw[9];
-// remember-me-nx (2026-12-17, census 14): console run 17 showed box origins are camera-relative (all keys new while
-// walking). Find the camera: per frame, the shared box shift D (a one-box draw whose exact extent was drawn the frame
-// before: origin now - then), and, for each of the 1024 VS constant floats (c0-c255, snapshot at the frame's first box
-// draw), whether its change between the same two frames is +D or -D per axis, on frames where the axis moved > 1 unit.
-struct CamOrigin { float v[3]; };
-struct CamDiag {
-  std::mutex mutex;
-  uint64_t frame = 0;
-  std::unordered_map<uint64_t, CamOrigin> prev, cur;  // extent bits hash -> origin (first 256 one-box draws a frame)
-  bool found = false;
-  float delta[3] = {};
-  float cprev[1024] = {}, ccur[1024] = {};
-  bool have_cprev = false, have_ccur = false;
-  u32 pos[1024][3] = {}, neg[1024][3] = {};
-  u32 moving[3] = {};
-  u32 logged = 0;
-};
-CamDiag g_cam;
 uint64_t g_box_vs_match = 0, g_box_vs_other = 0;
 
 uint64_t CensusFrame() { return g_banjo_game_frames.load(std::memory_order_relaxed); }
@@ -777,89 +759,18 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
     return;
   }
   ++g_boxes_per_draw[boxes];
-  if (boxes == 1) {
-    const uint64_t frame = CensusFrame();
-    std::lock_guard lock(g_cam.mutex);
-    if (frame != g_cam.frame) {
-      // The frame that just ended (F): its D (vs F-1) and its constants (ccur) against F-1's (cprev).
-      if (g_cam.found && g_cam.have_cprev && g_cam.have_ccur) {
-        for (u32 c = 0; c < 3; ++c) {
-          const float dd = g_cam.delta[c];
-          if (std::fabs(dd) <= 1.0f)
-            continue;
-          ++g_cam.moving[c];
-          const float tol = 0.02f * std::fabs(dd) + 0.05f;
-          for (u32 i = 0; i < 1024; ++i) {
-            const float dc = g_cam.ccur[i] - g_cam.cprev[i];
-            if (std::fabs(dc - dd) < tol)
-              ++g_cam.pos[i][c];
-            else if (std::fabs(dc + dd) < tol)
-              ++g_cam.neg[i][c];
-          }
-        }
-      }
-      const bool contiguous = frame == g_cam.frame + 1;
-      std::memcpy(g_cam.cprev, g_cam.ccur, sizeof(g_cam.cprev));
-      g_cam.have_cprev = g_cam.have_ccur && contiguous;
-      for (u32 i = 0; i < 1024; ++i)
-        g_cam.ccur[i] = std::bit_cast<float>(d.W(0x780 + i * 4));
-      g_cam.have_ccur = true;
-      g_cam.prev.swap(g_cam.cur);
-      if (!contiguous)
-        g_cam.prev.clear();
-      g_cam.cur.clear();
-      g_cam.found = false;
-      g_cam.frame = frame;
-      if (frame % 600 == 0 && g_cam.logged < 40) {  // the best candidates so far, per axis and sign
-        ++g_cam.logged;
-        std::string text;
-        for (u32 c = 0; c < 3; ++c) {
-          u32 best[4] = {}, best_n[4] = {};
-          for (u32 i = 0; i < 1024; ++i) {
-            for (u32 sgn = 0; sgn < 2; ++sgn) {
-              const u32 n = sgn ? g_cam.neg[i][c] : g_cam.pos[i][c];
-              for (u32 k = 0; k < 4; ++k) {
-                if (n > best_n[k]) {
-                  for (u32 m = 3; m > k; --m) {
-                    best[m] = best[m - 1];
-                    best_n[m] = best_n[m - 1];
-                  }
-                  best[k] = i * 2 + sgn;
-                  best_n[k] = n;
-                  break;
-                }
-              }
-            }
-          }
-          text += fmt::format(" | axis {} moving {}:", "xyz"[c], g_cam.moving[c]);
-          for (u32 k = 0; k < 4 && best_n[k]; ++k)
-            text += fmt::format(" {}c{}.{} {}", (best[k] & 1) ? "-" : "+", best[k] / 2 / 4, "xyzw"[(best[k] / 2) % 4],
-                                best_n[k]);
-        }
-        RGPU_INFO("[rm] occlusion census camera: frame {}{}", frame, text);
-      }
-    }
-    uint64_t ek = 0x51ED27Bull;
-    for (u32 c = 0; c < 3; ++c)
-      ek = CensusMix(ek, std::bit_cast<u32>(extent[0][c]));
-    if (g_cam.cur.size() < 256)
-      g_cam.cur.try_emplace(ek, CamOrigin{{origin[0][0], origin[0][1], origin[0][2]}});
-    if (!g_cam.found) {
-      const auto it = g_cam.prev.find(ek);
-      if (it != g_cam.prev.end()) {
-        g_cam.found = true;
-        for (u32 c = 0; c < 3; ++c)
-          g_cam.delta[c] = origin[0][c] - it->second.v[c];
-      }
-    }
-  }
+  float cam[3];
+  for (u32 c = 0; c < 3; ++c)
+    cam[c] = std::bit_cast<float>(d.W(0x780 + 5 * 16 + c * 4));  // c5.xyz
   uint64_t h = CensusMix(t_census.hash, boxes);
   for (u32 i = 0; i < boxes; ++i) {
     // Census 11 (2026-12-17): a box's origin drifts ~0.0005-0.004 units frame to frame (its extent is exact), so the
     // floats are rounded before hashing: origin to a 4-unit grid, extent to 2 (UE3 units, cm). Two primitives in one
     // grid cell with the same extent share a key (dup_in_frame counts it).
+    // Console run 17 / census 14 (2026-12-17): the origin is camera-relative; VS constant c5.xyz moves with it (UE3's
+    // pre-view translation, guessed): origin - c5 is the box in world space.
     for (u32 c = 0; c < 3; ++c)
-      h = CensusMix(h, uint64_t(int64_t(std::floor(origin[i][c] * 0.25f + 0.5f))));
+      h = CensusMix(h, uint64_t(int64_t(std::floor((origin[i][c] - cam[c]) * 0.25f + 0.5f))));
     for (u32 c = 0; c < 3; ++c)
       h = CensusMix(h, uint64_t(int64_t(std::floor(std::fabs(extent[i][c]) * 0.5f + 0.5f))));
     if (log_box)
