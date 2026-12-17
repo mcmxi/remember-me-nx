@@ -485,6 +485,10 @@ uint64_t g_census_draws = 0, g_census_draw_hashed = 0, g_census_empty = 0;
 // thread's draws; read unlocked by the summary like the counters above), and how many query draws used UE3's box VS.
 enum : u32 { kBoxNotUe3, kBoxNoDecl, kBoxNoElement, kBoxNotFloat3, kBoxCount, kBoxRange, kBoxUnreadable, kBoxNotFinite, kBoxWhyCount };
 uint64_t g_box_why[kBoxWhyCount];
+// remember-me-nx (2026-12-17, census 10): frame gap since a key was last issued (new, 1, 2, 3, 4, 5-8, 9-16, 17-64)
+// and boxes per query draw (1..8): is the key stable but queried rarely, or does UE3's batching change it?
+uint64_t g_key_gap[8];
+uint64_t g_boxes_per_draw[9];
 uint64_t g_box_vs_match = 0, g_box_vs_other = 0;
 
 uint64_t CensusFrame() { return g_banjo_game_frames.load(std::memory_order_relaxed); }
@@ -754,6 +758,7 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
     ++g_box_why[why];
     return;
   }
+  ++g_boxes_per_draw[boxes];
   uint64_t h = CensusMix(t_census.hash, boxes);
   for (u32 i = 0; i < boxes; ++i) {
     for (u32 c = 0; c < 3; ++c)
@@ -882,6 +887,10 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
           ++g_census[kNoIdentity];
         } else {
           const auto [last, inserted] = g_key_last.try_emplace(pi.key, query, frame);
+          {
+            const uint64_t gap = inserted ? 0 : frame - last->second.second;
+            ++g_key_gap[inserted ? 0 : gap <= 4 ? u32(gap) : gap <= 8 ? 5 : gap <= 16 ? 6 : 7];
+          }
           if (!inserted) {
             if (last->second.second == frame)
               ++g_census[kDupInFrame];
@@ -983,6 +992,15 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
                 c[kAskedInTimeZero], c[kAskedLate], c[kLateZero], c[kLateNonzero], c[kLateNeverIn], c[kHistUnknown],
                 c[kHistStale], c[kHistVisible], c[kHistHidden], c[kHistHiddenRight], c[kHistHiddenWrong],
                 c[kHistUsed], c[kFolded], history, fifo, g_census_draws, g_census_draw_hashed, g_census_empty, g_box_why[kBoxNotUe3], g_box_why[kBoxNoDecl], g_box_why[kBoxNoElement], g_box_why[kBoxNotFloat3], g_box_why[kBoxCount], g_box_why[kBoxRange], g_box_why[kBoxUnreadable], g_box_why[kBoxNotFinite], g_box_vs_match, g_box_vs_other);
+      uint64_t gap[8];
+      {
+        std::lock_guard lock(g_occlusion_mutex);
+        std::copy(std::begin(g_key_gap), std::end(g_key_gap), gap);
+      }
+      RGPU_INFO("[rm] occlusion census keys: gap new {} 1 {} 2 {} 3 {} 4 {} 5-8 {} 9-16 {} 17-64 {} | boxes/draw 1 {} 2 {} 3 {} "
+                "4 {} 5 {} 6 {} 7 {} 8 {}", gap[0], gap[1], gap[2], gap[3], gap[4], gap[5], gap[6], gap[7],
+                g_boxes_per_draw[1], g_boxes_per_draw[2], g_boxes_per_draw[3], g_boxes_per_draw[4], g_boxes_per_draw[5],
+                g_boxes_per_draw[6], g_boxes_per_draw[7], g_boxes_per_draw[8]);
     }
   }
   return samples;
