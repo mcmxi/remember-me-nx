@@ -12138,7 +12138,8 @@ void FinishRecordingLocked(VideoState &) {
 // faulted the render thread in ConvertVertices (dishonored-nx: guest
 // 0x9192B000, its rex_crash.log of 2026-10-29). Host memory (a draw's copied
 // user-pointer vertices) is always readable.
-static bool GuestBytesReadable(const u8 *p, size_t len) {
+// remember-me-nx (2026-12-17): was static; declared in draw.h for the occlusion box key (d3d/hooks/state.cpp).
+bool GuestBytesReadable(const u8 *p, size_t len) {
   if (!p || !len)
     return true;
 #if REX_PLATFORM_WIN32 || (REX_PLATFORM_MAC && defined(__aarch64__))

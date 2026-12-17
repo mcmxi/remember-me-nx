@@ -18,6 +18,9 @@
 #include "renut_engine/gpu/guest/guest_memory.h"
 #include "renut_engine/gpu/banjo_renut_tuning.h"  // blur-nx (2026-11-10, port 76; its key 213): OcclusionQueriesOn
 #include "renut_engine/gpu/log.h"
+#include "renut_engine/gpu/guest/guest_records.h"  // remember-me-nx (2026-12-17): FindRecord (occlusion box key)
+#include "renut_engine/gpu/guest/resources.h"      // ShaderRecord, VertexDeclarationRecord
+#include "renut_engine/gpu/render/draw.h"          // GuestBytesReadable
 #include "renut_engine/gpu/render/surfaces.h"  // blur-nx (2026-11-10, port 76; its key 215): NoteSurfaceHeader
 // gears-nx (2026-11-20): real occlusion queries (gears_occlusion_real); copied 2026-12-11
 #include "renut_engine/gpu/backend/backend.h"
@@ -433,23 +436,8 @@ struct CensusOpen {
   u32 draws = 0;   // draws queued between BEGIN and END
   u32 hashed = 0;  // of them, Begin*Vertices draws whose vertex data went into the hash
   uint64_t hash = 0;
-  const u8 *last = nullptr;  // the last box draw's vertex bytes, hashed again at END (written after the draw?)
-  u32 last_bytes = 0;
-  uint64_t last_hash = 0;
 };
 thread_local CensusOpen t_census;
-uint64_t BytesHash(const u8 *p, u32 n) {
-  uint64_t h = 0x243F6A8885A308D3ull;
-  for (u32 i = 0; i < n; ++i)
-    h = (h ^ p[i]) * 0x100000001B3ull;
-  return h;
-}
-float BeFloat(const u8 *p) {
-  const u32 v = u32(p[0]) << 24 | u32(p[1]) << 16 | u32(p[2]) << 8 | p[3];
-  float f;
-  std::memcpy(&f, &v, 4);
-  return f;
-}
 enum Verdict : u8 { kVerdictNone, kVerdictUnknown, kVerdictStale, kVerdictVisible, kVerdictHidden };
 struct PairInfo {
   uint64_t seq = 0;    // issue number (BEGIN), to tell a reused pair
@@ -493,8 +481,11 @@ enum Census {
 };
 uint64_t g_census[kCensusCount];
 uint64_t g_census_draws = 0, g_census_draw_hashed = 0, g_census_empty = 0;
-uint64_t g_census_reject[5];
-uint64_t g_census_changed = 0;  // box draws whose vertex bytes differed at END from at the draw  // box draws not hashed: no stream/stride, no index buffer, first < 0, too big, past the buffer  // draws in queries, of them hashed; queries without one
+// remember-me-nx (2026-12-17, ESCALATE occlusion attempt 3): why a query draw got no box key (cumulative, the render
+// thread's draws; read unlocked by the summary like the counters above), and how many query draws used UE3's box VS.
+enum : u32 { kBoxNotUe3, kBoxNoDecl, kBoxNoElement, kBoxNotFloat3, kBoxCount, kBoxRange, kBoxUnreadable, kBoxNotFinite, kBoxWhyCount };
+uint64_t g_box_why[kBoxWhyCount];
+uint64_t g_box_vs_match = 0, g_box_vs_other = 0;
 
 uint64_t CensusFrame() { return g_banjo_game_frames.load(std::memory_order_relaxed); }
 
@@ -584,9 +575,122 @@ uint64_t CensusMix(uint64_t h, uint64_t v) {
 }  // namespace
 std::atomic<bool> g_occlusion_census_open{false};  // queued.cpp: a census query is open on some thread
 
+// remember-me-nx (2026-12-17, ESCALATE occlusion attempt 3): box key copied from lp3-nx occlusion.cpp ReadFloat3/GuestBox (docs/diag/t25-box-white.md 1.4).
+// UE3 draws its occlusion boxes as one non-indexed DrawVertices of 36 vertices a box (start_vertex = 36 * b) with a box
+// VS that places box b at POSITION0 * POSITION2[b] + POSITION1[b]; stream 0 is one shared unit cube, so the identity
+// is POSITION1[b] (origin) and POSITION2[b] (extent), elements of the bound vertex declaration read at index b.
+namespace {
+constexpr uint64_t kUe3BoxVs = 0x75B5565FBC0392F8ull;  // lp3-nx's box VS hash: counted, not required (not confirmed here)
+constexpr u32 kUe3BoxVertices = 36;
+constexpr u32 kUe3MaxBoxes = 8;     // lp3-nx: a batched query draws 1-8 boxes
+constexpr u8 kDeclUsagePosition = 0;  // D3DDECLUSAGE_POSITION
+
+// The first three words of element 'e' of vertex 'index' of its stream, swapped as the GPU's vfetch would, as floats.
+// Stream's fetch constant: VertexFetch[17 - stream] (word 0 the GPU address, word 1 bits 2-25 the size and bits 0-1 the
+// endian swap), stride from StreamStrides (stride / 4); read through the vertex buffer's CPU address when its header holds
+// the fetch constant's address (as draw.cpp GetStreamSource). False with 'why' set otherwise.
+bool ReadFloat3(const native::Device &d, const GuestVertexElement &e, u32 index, float out[3], u32 &why) {
+  const u32 stream = u32(e.Stream);
+  if (stream >= d3d::kMaxStreams) {
+    why = kBoxNoElement;
+    return false;
+  }
+  const u32 fetch = native::off::VertexFetch + 8 * d3d::StreamFetchIndex(stream);
+  const u32 w0 = d.W(fetch), w1 = d.W(fetch + 4);
+  const u32 stride = u32(d.B(native::off::StreamStrides + stream)) * 4u;
+  const u32 offset = u32(e.Offset) & ~3u;
+  const u32 base = w0 & ~3u, size = w1 & 0x3FFFFFCu, endian = w1 & 3u;
+  const uint64_t begin = uint64_t(index) * stride + offset;
+  if (!base || !stride || offset + 12 > stride || begin + 12 > size ||
+      uint64_t(base & 0x1FFFFFFFu) + begin + 12 > 0x20000000ull) {
+    why = kBoxRange;
+    return false;
+  }
+  const u8 *data = GuestPhysicalPtr<const u8>(base);
+  const auto *vb = GuestPtr<const d3d::VertexBuffer>(d.W(native::off::StreamSources + 4 * stream));
+  if (vb && GuestBytesReadable(reinterpret_cast<const u8 *>(vb), sizeof(d3d::VertexBuffer))) {
+    const u32 cpu_base = u32(vb->Format.dword[0]) & ~3u;
+    const u32 gpu_base = d3d::CpuToGpuAddress(cpu_base);
+    if (cpu_base >= 0x20000000u && base >= gpu_base && base - gpu_base < (u32(vb->Format.dword[1]) & 0x3FFFFFCu) &&
+        uint64_t(cpu_base) + (base - gpu_base) + begin + 12 <= 0x100000000ull)
+      data = GuestPtr<const u8>(cpu_base + (base - gpu_base));
+  }
+  const u8 *src = data + begin;
+  if (!GuestBytesReadable(src, 12)) {  // committed memory only
+    why = kBoxUnreadable;
+    return false;
+  }
+  for (u32 c = 0; c < 3; ++c) {
+    u32 raw;
+    std::memcpy(&raw, src + 4 * c, 4);  // the bytes in memory order (little-endian load)
+    const u32 v = endian == 2   ? __builtin_bswap32(raw)
+                  : endian == 1 ? ((raw & 0x00FF00FFu) << 8) | ((raw >> 8) & 0x00FF00FFu)
+                  : endian == 3 ? (raw << 16) | (raw >> 16)
+                                : raw;
+    const float f = std::bit_cast<float>(v);
+    if (!std::isfinite(f) || std::fabs(f) >= 1e7f) {
+      why = kBoxNotFinite;
+      return false;
+    }
+    out[c] = f;
+  }
+  return true;
+}
+
+// The boxes of a non-indexed query draw (vertices first_vertex .. + vertex_count): per box its origin and extent, or
+// false with 'why' set. The VS is not required to be UE3's box VS (its hash is only reported).
+bool GuestBoxes(const native::Device &d, const DrawCall &call, u32 &boxes, float origin[kUe3MaxBoxes][3],
+                float extent[kUe3MaxBoxes][3], u32 &first_box, u32 &why) {
+  why = kBoxNotUe3;
+  if (call.indexed)
+    return false;
+  boxes = call.count / kUe3BoxVertices;
+  if (call.count % kUe3BoxVertices || call.start_vertex % kUe3BoxVertices || !boxes || boxes > kUe3MaxBoxes) {
+    why = kBoxCount;
+    return false;
+  }
+  // Only the device's declaration (SetVertexDeclaration). lp3-nx's fallback for a device word of 0 (the shader's last
+  // D3DVertexShader_Bind declaration) has no accessor in this tree (shader.cpp keeps its bindings private): kBoxNoDecl.
+  const u32 decl_va = d.W(d3d::kDeviceOffsetVertexDeclaration);
+  const VertexDeclarationRecord *decl = FindRecord<VertexDeclarationRecord>(decl_va, RecordKind::VertexDeclaration);
+  if (!decl) {
+    why = kBoxNoDecl;
+    return false;
+  }
+  const GuestVertexElement *o = nullptr, *x = nullptr;
+  for (const GuestVertexElement &e : decl->elements) {
+    if (e.Usage != kDeclUsagePosition)
+      continue;
+    if (e.UsageIndex == 1 && !o)
+      o = &e;
+    else if (e.UsageIndex == 2 && !x)
+      x = &e;
+  }
+  if (!o || !x) {
+    why = kBoxNoElement;
+    return false;
+  }
+  // FLOAT3 (format 57) or FLOAT4 (38) as bound, x, y, z in order (bound swizzles at bits 10-18).
+  auto xyz_float = [](const GuestVertexElement &e) {
+    const u32 type = BoundDeclType(u32(e.Type));
+    const u32 format = type & 0x3Fu;
+    return (format == 57 || format == 38) && ((type >> 10) & 0x1FFu) == (0u | 1u << 3 | 2u << 6);
+  };
+  if (!xyz_float(*o) || !xyz_float(*x)) {
+    why = kBoxNotFloat3;
+    return false;
+  }
+  first_box = call.start_vertex / kUe3BoxVertices;
+  for (u32 i = 0; i < boxes; ++i)
+    if (!ReadFloat3(d, *o, first_box + i, origin[i], why) || !ReadFloat3(d, *x, first_box + i, extent[i], why))
+      return false;
+  return true;
+}
+}  // namespace
+
 // queued.cpp, QueueDraw / QueueDeferredDraw: a draw inside the open query. A Begin*Vertices draw (up_vertices) is
-// hashed at its flush (NoteOcclusionVertices); any other draw here: the indices it reads and the stream-0 vertex range
-// they name (UE3's boxes: world-space corners in a buffer), as ME hashes the box's position stream (its history key 1).
+// hashed at its flush (NoteOcclusionVertices); any other draw here is UE3's box draw: the key is the raw origin and
+// extent floats of each box it draws (GuestBoxes). A draw with no box leaves the query unhashed: key 0, no history.
 void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   if (!t_census.open)
     return;
@@ -596,128 +700,51 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   const native::Device d = native::DeviceAt(device_va);
   if (!d)
     return;
-  const u32 fetch = native::off::VertexFetch + 17 * 8;  // stream 0 (SetStreamSource: VertexFetch[17 - n])
-  const u32 vb = d.W(fetch) & ~3u;
-  const u32 stride = u32(d.B(native::off::StreamStrides)) * 4;
+  uint64_t vs_hash = 0;
+  if (const auto *vs = FindRecord<ShaderRecord>(d.W(d3d::kDeviceOffsetVertexShader), RecordKind::VertexShader))
+    vs_hash = vs->hash;
+  if (vs_hash == kUe3BoxVs) {
+    ++g_box_vs_match;
+  } else {
+    ++g_box_vs_other;
+    static uint64_t seen[4];
+    static u32 seen_count = 0;
+    bool known = false;
+    for (u32 i = 0; i < seen_count; ++i)
+      known |= seen[i] == vs_hash;
+    if (!known && seen_count < 4) {
+      seen[seen_count++] = vs_hash;
+      RGPU_INFO("[rm] occlusion census: query draw with vs hash {:016X} (not {:016X}), vs {:08X}", vs_hash, kUe3BoxVs,
+                d.W(d3d::kDeviceOffsetVertexShader));
+    }
+  }
   static uint32_t logged = 0;  // the first query draws, to see what a box draw reads
-  const bool log_box = logged < 12;  // 2026-12-17: was "logged <= 12" below, true for every draw: 223k lines, 5 fps on the console (log 048)
-  if (logged < 12) {
+  const bool log_box = logged < 12;
+  if (log_box) {
     ++logged;
+    const u32 fetch = native::off::VertexFetch + 17 * 8;  // stream 0 (SetStreamSource: VertexFetch[17 - n])
     RGPU_INFO("[rm] occlusion census: query draw prim {} indexed {} count {} start_index {} start_vertex {} base_vertex "
-              "{} stream0 fetch {:08X} {:08X} stride {} source {:08X} index buffer {:08X}", call.primitive, call.indexed,
-              call.count, call.start_index, call.start_vertex, call.base_vertex, d.W(fetch), d.W(fetch + 4), stride,
-              d.W(native::off::StreamSources), d.W(native::off::IndexBuffer));
+              "{} stream0 fetch {:08X} {:08X} stride {} source {:08X} index buffer {:08X} vs hash {:016X}", call.primitive,
+              call.indexed, call.count, call.start_index, call.start_vertex, call.base_vertex, d.W(fetch), d.W(fetch + 4),
+              u32(d.B(native::off::StreamStrides)) * 4, d.W(native::off::StreamSources), d.W(native::off::IndexBuffer),
+              vs_hash);
   }
-  {  // which vertex-shader constants place a box (the stream is one unit cube). Census 7 (2026-12-17): gameplay frames
-     // only (Ryujinx >= 12,000; census 6 dumped menu frames), all 256 registers: per register, how often it differs from
-     // the box drawn just before in the same frame (the per-box ones), and the non-zero registers of 10 boxes in two
-     // frames in a row (F, F+1) every 600 frames, 8 times (does a box's placement repeat the next frame?).
-    // Only on the dump frames (the 1024-word copy on every box draw is ~400k reads a frame on the console).
-    static uint64_t prev_frame = 0, pairs = 0;
-    static u32 prev[1024], diff_count[256], dump_pairs = 0, dumped = 0;
-    const uint64_t frame = CensusFrame();
-    const bool dump_frame = frame >= 12000 && dump_pairs < 8 && (frame % 600 == 0 || frame % 600 == 1);
-    if (dump_frame) {
-      u32 cur[1024];
-      for (u32 i = 0; i < 1024; ++i)
-        cur[i] = d.W(0x780 + i * 4);
-      if (frame == prev_frame) {
-        ++pairs;
-        for (u32 r = 0; r < 256; ++r)
-          diff_count[r] += std::memcmp(cur + r * 4, prev + r * 4, 16) != 0;
-      }
-      if (dump_frame && frame != prev_frame) {
-        dumped = 0;
-        if (frame % 600 == 1)
-          ++dump_pairs;
-        std::string top;  // the registers that differed between boxes, most often first
-        u32 order[256];
-        for (u32 r = 0; r < 256; ++r)
-          order[r] = r;
-        std::sort(order, order + 256, [](u32 a, u32 b) { return diff_count[a] > diff_count[b]; });
-        for (u32 k = 0; k < 24 && diff_count[order[k]]; ++k)
-          top += fmt::format(" c{}:{}", order[k], diff_count[order[k]]);
-        RGPU_INFO("[rm] occlusion census: vs registers differing from the previous box, of {} pairs:{}", pairs, top);
-      }
-      if (dump_frame && dumped < 10) {
-        ++dumped;
-        std::string text;
-        for (u32 r = 0; r < 256; ++r) {
-          if (!(cur[r * 4] | cur[r * 4 + 1] | cur[r * 4 + 2] | cur[r * 4 + 3]))
-            continue;
-          text += fmt::format(" c{}(", r);
-          for (u32 k = 0; k < 4; ++k)
-            text += fmt::format("{}{:.6g}", k ? " " : "", std::bit_cast<float>(cur[r * 4 + k]));
-          text += ")";
-        }
-        RGPU_INFO("[rm] occlusion census: frame {} box {} query {:08X} start_vertex {} vs{}", frame, dumped,
-                  t_census.query, call.start_vertex, text);
-      }
-      std::memcpy(prev, cur, sizeof(cur));
-    }
-    prev_frame = frame;
-  }
-  if (!vb || !stride || !call.count || call.count > 65536) {
-    ++g_census_reject[0];
+  u32 boxes = 0, first_box = 0, why = kBoxNotUe3;
+  float origin[kUe3MaxBoxes][3], extent[kUe3MaxBoxes][3];
+  if (!GuestBoxes(d, call, boxes, origin, extent, first_box, why)) {
+    ++g_box_why[why];
     return;
   }
-  uint64_t h = CensusMix(t_census.hash, uint64_t(call.primitive) << 40 | uint64_t(stride) << 32 | call.count);
-  u32 lo = call.start_vertex, hi = call.start_vertex + call.count - 1;
-  if (call.indexed) {
-    const auto *ib = GuestPtr<const d3d::IndexBuffer>(d.W(native::off::IndexBuffer));
-    if (!ib) {
-      ++g_census_reject[1];
-      return;
-    }
-    const u32 common = ib->resource.Common;
-    const bool is32 = (common & d3d::kIndexBufferCommon32Bit) != 0;
-    const u32 endian = d3d::IndexBufferEndian(common);
-    const u32 address = ib->Address;
-    const u8 *src = (address < 0x20000000u ? GuestPhysicalPtr<const u8>(address) : GuestPtr<const u8>(address)) +
-                    size_t(call.start_index) * (is32 ? 4 : 2);
-    lo = UINT32_MAX;
-    hi = 0;
-    for (u32 i = 0; i < call.count; ++i) {
-      u32 v;
-      if (is32) {
-        v = QueryBe(src + i * 4);
-        if (endian != 2 && endian != 3)
-          v = __builtin_bswap32(v);
-      } else {
-        v = u32(src[i * 2]) << 8 | src[i * 2 + 1];
-        if (endian != 1 && endian != 2)
-          v = __builtin_bswap16(uint16_t(v));
-      }
-      lo = std::min(lo, v);
-      hi = std::max(hi, v);
-      h = CensusMix(h, v);
-    }
+  uint64_t h = CensusMix(t_census.hash, boxes);
+  for (u32 i = 0; i < boxes; ++i) {
+    for (u32 c = 0; c < 3; ++c)
+      h = CensusMix(h, std::bit_cast<u32>(origin[i][c]));
+    for (u32 c = 0; c < 3; ++c)
+      h = CensusMix(h, std::bit_cast<u32>(extent[i][c]));
+    if (log_box)
+      RGPU_INFO("[rm] occlusion census: box {} origin ({} {} {}) extent ({} {} {})", first_box + i, origin[i][0],
+                origin[i][1], origin[i][2], extent[i][0], extent[i][1], extent[i][2]);
   }
-  const int64_t first = int64_t(call.base_vertex) + lo;
-  const uint64_t bytes = uint64_t(hi - lo + 1) * stride;
-  // (No bound from the fetch constant's size word: SetStreamSource leaves it as buffer size word minus the offset, and
-  // Ryujinx showed 96 bytes there for the box buffer. Guest physical memory is all mapped; 64 KB at most is read.)
-  if (first < 0 || bytes > 65536) {
-    ++g_census_reject[first < 0 ? 2 : 3];
-    return;
-  }
-  const u8 *p = GuestPhysicalPtr<const u8>(vb) + size_t(first) * stride;
-  t_census.last = p;
-  t_census.last_bytes = u32(bytes);
-  t_census.last_hash = BytesHash(p, u32(bytes));
-  if (log_box && bytes >= 36)
-    RGPU_INFO("[rm] occlusion census: box draw at {:08X}: first 3 vertices ({} {} {}) ({} {} {}) ({} {} {})",
-              vb + u32(first) * stride, BeFloat(p), BeFloat(p + 4), BeFloat(p + 8), BeFloat(p + stride),
-              BeFloat(p + stride + 4), BeFloat(p + stride + 8), BeFloat(p + 2 * stride), BeFloat(p + 2 * stride + 4),
-              BeFloat(p + 2 * stride + 8));
-  u32 i = 0;
-  for (; i + 8 <= bytes; i += 8) {
-    uint64_t v;
-    std::memcpy(&v, p + i, 8);
-    h = CensusMix(h, v);
-  }
-  for (; i < bytes; ++i)
-    h = CensusMix(h, p[i]);
   t_census.hash = h;
   ++t_census.hashed;
   ++g_census_draw_hashed;
@@ -826,11 +853,6 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
                            t_census.hashed == t_census.draws;
         const uint64_t frame = CensusFrame();
         pi.key = whole ? (t_census.hash | 1) : 0;
-        if (t_census.open && t_census.query == query && t_census.last) {  // the box's bytes changed since its draw?
-          if (BytesHash(t_census.last, t_census.last_bytes) != t_census.last_hash)
-            ++g_census_changed;
-          t_census.last = nullptr;
-        }
         g_census_draws += t_census.open && t_census.query == query ? t_census.draws : 0;
         if (t_census.open && t_census.query == query && !t_census.draws)
           ++g_census_empty;
@@ -937,11 +959,11 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
       }
       RGPU_INFO("[rm] occlusion census, so far: frame {} issued {} no_identity {} dup_in_frame {} moved_object {} | "
                 "asked in_time {} in_time_zero {} late {} | late later: zero {} nonzero {} never {} | history verdict: "
-                "unknown {} stale {} visible {} hidden {} (right {} wrong {}) used {} | folded {} entries {} fifo {} | draws {} hashed {} empty {} | rejected {} {} {} {} {} | changed_after_draw {}",
+                "unknown {} stale {} visible {} hidden {} (right {} wrong {}) used {} | folded {} entries {} fifo {} | draws {} hashed {} empty {} | box why notue3 {} nodecl {} noelem {} notf3 {} count {} range {} unreadable {} notfinite {} vs match {} other {}",
                 CensusFrame(), c[kIssued], c[kNoIdentity], c[kDupInFrame], c[kMovedObject], c[kAskedInTime],
                 c[kAskedInTimeZero], c[kAskedLate], c[kLateZero], c[kLateNonzero], c[kLateNeverIn], c[kHistUnknown],
                 c[kHistStale], c[kHistVisible], c[kHistHidden], c[kHistHiddenRight], c[kHistHiddenWrong],
-                c[kHistUsed], c[kFolded], history, fifo, g_census_draws, g_census_draw_hashed, g_census_empty, g_census_reject[0], g_census_reject[1], g_census_reject[2], g_census_reject[3], g_census_reject[4], g_census_changed);
+                c[kHistUsed], c[kFolded], history, fifo, g_census_draws, g_census_draw_hashed, g_census_empty, g_box_why[kBoxNotUe3], g_box_why[kBoxNoDecl], g_box_why[kBoxNoElement], g_box_why[kBoxNotFloat3], g_box_why[kBoxCount], g_box_why[kBoxRange], g_box_why[kBoxUnreadable], g_box_why[kBoxNotFinite], g_box_vs_match, g_box_vs_other);
     }
   }
   return samples;

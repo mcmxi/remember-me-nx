@@ -503,4 +503,7 @@ struct StreamCacheMemory {
 };
 StreamCacheMemory StreamCacheMemoryLocked();
 
+// remember-me-nx (2026-12-17): whether the guest bytes at host pointer 'p' are committed and readable (draw.cpp).
+bool GuestBytesReadable(const u8 *p, size_t len);
+
 } // namespace renut::gpu
