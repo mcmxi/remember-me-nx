@@ -636,6 +636,27 @@ u32 LastBindingOf(u32 shader_va) {
   return it != g_last_binding.end() ? it->second : 0;
 }
 
+// lp3-nx (2026-11-27, t28), copied 2026-12-17 (REF lp3-nx d3d/hooks/shader.cpp:726-746): a bind's declaration and
+// strides (bytes) for game-thread code (state.cpp NoteOcclusionDraw: the UE3 box VS is drawn with its
+// D3DVertexShader_Bind declaration, the device's slot holds none of ours). A bind's element is never changed or removed
+// after InternBinding made it (a deque, never shrunk; its declaration made once), so the pointer stays good. Null for
+// id 0 or an unknown id.
+const VertexDeclarationRecord *BindingDeclaration(u32 id, u32 (&strides)[d3d::kMaxStreams]) {
+  if (!id)
+    return nullptr;
+  const RecordedBinding *b = nullptr;
+  if (BindingsLockFree() && id < kBindingPtrs)
+    b = g_binding_ptrs[id].load(std::memory_order_acquire);
+  if (!b) {
+    std::lock_guard lock(g_bindings_mutex);
+    if (id > g_bindings.size())
+      return nullptr;
+    b = &g_bindings[id - 1];
+  }
+  std::memcpy(strides, b->strides, sizeof(strides));
+  return b->declaration.get();
+}
+
 void ApplyBindingLocked(u32 id) {
   const RecordedBinding *b = nullptr;
   if (BindingsLockFree() && id < kBindingPtrs)  // blur-nx (2026-11-17): stored before the id was handed out

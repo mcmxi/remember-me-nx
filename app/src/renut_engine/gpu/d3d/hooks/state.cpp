@@ -589,7 +589,8 @@ constexpr u8 kDeclUsagePosition = 0;  // D3DDECLUSAGE_POSITION
 // Stream's fetch constant: VertexFetch[17 - stream] (word 0 the GPU address, word 1 bits 2-25 the size and bits 0-1 the
 // endian swap), stride from StreamStrides (stride / 4); read through the vertex buffer's CPU address when its header holds
 // the fetch constant's address (as draw.cpp GetStreamSource). False with 'why' set otherwise.
-bool ReadFloat3(const native::Device &d, const GuestVertexElement &e, u32 index, float out[3], u32 &why) {
+bool ReadFloat3(const native::Device &d, const GuestVertexElement &e, u32 index, float out[3], u32 &why,
+                const u32 (&bind_strides)[d3d::kMaxStreams]) {
   const u32 stream = u32(e.Stream);
   if (stream >= d3d::kMaxStreams) {
     why = kBoxNoElement;
@@ -597,7 +598,10 @@ bool ReadFloat3(const native::Device &d, const GuestVertexElement &e, u32 index,
   }
   const u32 fetch = native::off::VertexFetch + 8 * d3d::StreamFetchIndex(stream);
   const u32 w0 = d.W(fetch), w1 = d.W(fetch + 4);
-  const u32 stride = u32(d.B(native::off::StreamStrides + stream)) * 4u;
+  // lp3-nx (t28): under a Bind its stride first, the device's only when it has none (draw.cpp GetStreamSource).
+  u32 stride = bind_strides[stream];
+  if (!stride)
+    stride = u32(d.B(native::off::StreamStrides + stream)) * 4u;
   const u32 offset = u32(e.Offset) & ~3u;
   const u32 base = w0 & ~3u, size = w1 & 0x3FFFFFCu, endian = w1 & 3u;
   const uint64_t begin = uint64_t(index) * stride + offset;
@@ -642,6 +646,7 @@ bool ReadFloat3(const native::Device &d, const GuestVertexElement &e, u32 index,
 bool GuestBoxes(const native::Device &d, const DrawCall &call, u32 &boxes, float origin[kUe3MaxBoxes][3],
                 float extent[kUe3MaxBoxes][3], u32 &first_box, u32 &why) {
   why = kBoxNotUe3;
+  u32 bind_strides[d3d::kMaxStreams] = {};  // a Bind's strides (bytes), when its declaration is used
   if (call.indexed)
     return false;
   boxes = call.count / kUe3BoxVertices;
@@ -649,11 +654,24 @@ bool GuestBoxes(const native::Device &d, const DrawCall &call, u32 &boxes, float
     why = kBoxCount;
     return false;
   }
-  // Only the device's declaration (SetVertexDeclaration). lp3-nx's fallback for a device word of 0 (the shader's last
-  // D3DVertexShader_Bind declaration) has no accessor in this tree (shader.cpp keeps its bindings private): kBoxNoDecl.
+  // lp3-nx (t28, occlusion.cpp:706-720): the device's declaration (a record of ours) or, when the device's word is 0, the
+  // shader's last D3DVertexShader_Bind declaration with that bind's strides. Census 8 (2026-12-17, emu_runs\g7occ_census8):
+  // without the fallback every query draw (448,710) had no declaration and its VS no record.
   const u32 decl_va = d.W(d3d::kDeviceOffsetVertexDeclaration);
   const VertexDeclarationRecord *decl = FindRecord<VertexDeclarationRecord>(decl_va, RecordKind::VertexDeclaration);
+  const u32 vs_va = d.W(d3d::kDeviceOffsetVertexShader);
+  u32 binding = 0;
+  if (!decl && !decl_va) {
+    binding = LastBindingOf(vs_va);
+    decl = BindingDeclaration(binding, bind_strides);
+  }
   if (!decl) {
+    static u32 logged = 0;  // which case: a device word that is not ours, or no bind for the shader
+    if (logged < 4) {
+      ++logged;
+      RGPU_INFO("[rm] occlusion census: box draw with no declaration: device word {:08X} vs {:08X} binding {}", decl_va,
+                vs_va, binding);
+    }
     why = kBoxNoDecl;
     return false;
   }
@@ -682,7 +700,8 @@ bool GuestBoxes(const native::Device &d, const DrawCall &call, u32 &boxes, float
   }
   first_box = call.start_vertex / kUe3BoxVertices;
   for (u32 i = 0; i < boxes; ++i)
-    if (!ReadFloat3(d, *o, first_box + i, origin[i], why) || !ReadFloat3(d, *x, first_box + i, extent[i], why))
+    if (!ReadFloat3(d, *o, first_box + i, origin[i], why, bind_strides) ||
+        !ReadFloat3(d, *x, first_box + i, extent[i], why, bind_strides))
       return false;
   return true;
 }

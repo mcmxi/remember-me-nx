@@ -34,6 +34,10 @@ bool IsRecordingCommandBuffer(u32 device_va);
 // halo3-nx (2026-11-03, banjo_renut_recorded_binds; d3d/hooks/shader.cpp): a game thread, at a draw: the id of the
 // D3DVertexShader_Bind its shader has now (0: none). The render thread, before that draw: the shader record takes it.
 u32 LastBindingOf(u32 shader_va);
+struct VertexDeclarationRecord;  // guest/resources.h
+// lp3-nx (2026-11-27, t28), copied 2026-12-17: bind 'id''s declaration (never freed) and its strides in bytes; null for
+// none. Any thread. (d3d/hooks/state.cpp occlusion box key: UE3's box VS is drawn with its D3DVertexShader_Bind.)
+const VertexDeclarationRecord *BindingDeclaration(u32 id, u32 (&strides)[d3d::kMaxStreams]);
 void ApplyBindingLocked(u32 id);
 
 // After the original BeginCommandBuffer: drops what the buffer held before.
