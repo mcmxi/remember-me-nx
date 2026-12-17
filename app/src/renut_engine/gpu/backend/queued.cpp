@@ -148,7 +148,7 @@ namespace renut::gpu {
 // occlusion query, and the Begin*Vertices data (the box) hashed into its identity.
 namespace native {
 extern std::atomic<bool> g_occlusion_census_open;
-void NoteOcclusionDraw();
+void NoteOcclusionDraw(u32 device_va, const DrawCall &call);
 void NoteOcclusionVertices(const u8 *vertices, u32 bytes, const u8 *indices, u32 index_bytes);
 }  // namespace native
 
@@ -1210,7 +1210,7 @@ void QueueDraw(u32 device_va, const DrawCall &call, u32 up_vertex_bytes, u32 up_
              ::renut::gpu::host_batch::CensusOn() ? ::renut::gpu::host_batch::Ticks() : 0};
   NoteDrawer(device_va);  // blur-nx (2026-11-13, M-31's census)
   if (native::g_occlusion_census_open.load(std::memory_order_relaxed))
-    native::NoteOcclusionDraw();  // remember-me-nx (2026-12-17)
+    native::NoteOcclusionDraw(device_va, call);  // remember-me-nx (2026-12-17)
   const bool deltas = DeltasOn();  // bangaio-nx (2026-10-29, ARM): its static's guard read once, not three times
   if (deltas && DeltaPrefetchOn())
     PrefetchDeltaLines(device_va);  // bangaio-nx (2026-10-29, v6)
@@ -1247,7 +1247,7 @@ void QueueDeferredDraw(u32 device_va, const DrawCall &call, const u8 *scratch, u
                        const u8 *index_scratch, u32 index_bytes) {
   NoteDrawer(device_va);  // blur-nx (2026-11-13, M-31's census)
   if (native::g_occlusion_census_open.load(std::memory_order_relaxed))
-    native::NoteOcclusionDraw();  // remember-me-nx (2026-12-17)
+    native::NoteOcclusionDraw(device_va, call);  // remember-me-nx (2026-12-17)
   FlushDeferredVertices(device_va);
   RunReadyCallbacks();
   // banjo-nx (2026-10-20, from futari-nx, banjo_renut_deferred_chain): a Begin*Vertices draw of the chain too. Made under

@@ -35,6 +35,9 @@
 #include <unordered_map>
 #include <algorithm>
 #include <deque>
+#include <bit>
+#include <string>
+#include <fmt/format.h>
 
 using namespace renut::gpu;
 extern std::atomic<uint64_t> g_banjo_game_frames;  // ue3_keys.cpp: game frames swapped (D3DDevice_Swap_hook)
@@ -430,8 +433,23 @@ struct CensusOpen {
   u32 draws = 0;   // draws queued between BEGIN and END
   u32 hashed = 0;  // of them, Begin*Vertices draws whose vertex data went into the hash
   uint64_t hash = 0;
+  const u8 *last = nullptr;  // the last box draw's vertex bytes, hashed again at END (written after the draw?)
+  u32 last_bytes = 0;
+  uint64_t last_hash = 0;
 };
 thread_local CensusOpen t_census;
+uint64_t BytesHash(const u8 *p, u32 n) {
+  uint64_t h = 0x243F6A8885A308D3ull;
+  for (u32 i = 0; i < n; ++i)
+    h = (h ^ p[i]) * 0x100000001B3ull;
+  return h;
+}
+float BeFloat(const u8 *p) {
+  const u32 v = u32(p[0]) << 24 | u32(p[1]) << 16 | u32(p[2]) << 8 | p[3];
+  float f;
+  std::memcpy(&f, &v, 4);
+  return f;
+}
 enum Verdict : u8 { kVerdictNone, kVerdictUnknown, kVerdictStale, kVerdictVisible, kVerdictHidden };
 struct PairInfo {
   uint64_t seq = 0;    // issue number (BEGIN), to tell a reused pair
@@ -474,6 +492,9 @@ enum Census {
   kCensusCount
 };
 uint64_t g_census[kCensusCount];
+uint64_t g_census_draws = 0, g_census_draw_hashed = 0, g_census_empty = 0;
+uint64_t g_census_reject[5];
+uint64_t g_census_changed = 0;  // box draws whose vertex bytes differed at END from at the draw  // box draws not hashed: no stream/stride, no index buffer, first < 0, too big, past the buffer  // draws in queries, of them hashed; queries without one
 
 uint64_t CensusFrame() { return g_banjo_game_frames.load(std::memory_order_relaxed); }
 
@@ -563,10 +584,114 @@ uint64_t CensusMix(uint64_t h, uint64_t v) {
 }  // namespace
 std::atomic<bool> g_occlusion_census_open{false};  // queued.cpp: a census query is open on some thread
 
-// queued.cpp, QueueDraw / QueueDeferredDraw: a draw inside the open query.
-void NoteOcclusionDraw() {
-  if (t_census.open)
-    ++t_census.draws;
+// queued.cpp, QueueDraw / QueueDeferredDraw: a draw inside the open query. A Begin*Vertices draw (up_vertices) is
+// hashed at its flush (NoteOcclusionVertices); any other draw here: the indices it reads and the stream-0 vertex range
+// they name (UE3's boxes: world-space corners in a buffer), as ME hashes the box's position stream (its history key 1).
+void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
+  if (!t_census.open)
+    return;
+  ++t_census.draws;
+  if (call.up_vertices)
+    return;
+  const native::Device d = native::DeviceAt(device_va);
+  if (!d)
+    return;
+  const u32 fetch = native::off::VertexFetch + 17 * 8;  // stream 0 (SetStreamSource: VertexFetch[17 - n])
+  const u32 vb = d.W(fetch) & ~3u;
+  const u32 stride = u32(d.B(native::off::StreamStrides)) * 4;
+  static uint32_t logged = 0;  // the first query draws, to see what a box draw reads
+  if (logged < 12) {
+    ++logged;
+    RGPU_INFO("[rm] occlusion census: query draw prim {} indexed {} count {} start_index {} start_vertex {} base_vertex "
+              "{} stream0 fetch {:08X} {:08X} stride {} source {:08X} index buffer {:08X}", call.primitive, call.indexed,
+              call.count, call.start_index, call.start_vertex, call.base_vertex, d.W(fetch), d.W(fetch + 4), stride,
+              d.W(native::off::StreamSources), d.W(native::off::IndexBuffer));
+  }
+  {  // which vertex-shader constants place a box (the stream is one unit cube): c0-c15 of 6 boxes every 900 frames
+    static uint64_t dump_frame = 0;
+    static u32 dumped = 0, frames = 0;
+    const uint64_t frame = CensusFrame();
+    if (frames < 8 && frame % 900 == 0 && frame != dump_frame) {
+      dump_frame = frame;
+      dumped = 0;
+      ++frames;
+    }
+    if (frame == dump_frame && dumped < 6) {
+      ++dumped;
+      std::string text;
+      for (u32 r = 0; r < 16; ++r) {
+        text += fmt::format(" c{}(", r);
+        for (u32 k = 0; k < 4; ++k)
+          text += fmt::format("{}{:.4g}", k ? " " : "", std::bit_cast<float>(d.W(0x780 + r * 16 + k * 4)));
+        text += ")";
+      }
+      RGPU_INFO("[rm] occlusion census: frame {} box {} start_vertex {} vs{}", frame, dumped, call.start_vertex, text);
+    }
+  }
+  if (!vb || !stride || !call.count || call.count > 65536) {
+    ++g_census_reject[0];
+    return;
+  }
+  uint64_t h = CensusMix(t_census.hash, uint64_t(call.primitive) << 40 | uint64_t(stride) << 32 | call.count);
+  u32 lo = call.start_vertex, hi = call.start_vertex + call.count - 1;
+  if (call.indexed) {
+    const auto *ib = GuestPtr<const d3d::IndexBuffer>(d.W(native::off::IndexBuffer));
+    if (!ib) {
+      ++g_census_reject[1];
+      return;
+    }
+    const u32 common = ib->resource.Common;
+    const bool is32 = (common & d3d::kIndexBufferCommon32Bit) != 0;
+    const u32 endian = d3d::IndexBufferEndian(common);
+    const u32 address = ib->Address;
+    const u8 *src = (address < 0x20000000u ? GuestPhysicalPtr<const u8>(address) : GuestPtr<const u8>(address)) +
+                    size_t(call.start_index) * (is32 ? 4 : 2);
+    lo = UINT32_MAX;
+    hi = 0;
+    for (u32 i = 0; i < call.count; ++i) {
+      u32 v;
+      if (is32) {
+        v = QueryBe(src + i * 4);
+        if (endian != 2 && endian != 3)
+          v = __builtin_bswap32(v);
+      } else {
+        v = u32(src[i * 2]) << 8 | src[i * 2 + 1];
+        if (endian != 1 && endian != 2)
+          v = __builtin_bswap16(uint16_t(v));
+      }
+      lo = std::min(lo, v);
+      hi = std::max(hi, v);
+      h = CensusMix(h, v);
+    }
+  }
+  const int64_t first = int64_t(call.base_vertex) + lo;
+  const uint64_t bytes = uint64_t(hi - lo + 1) * stride;
+  // (No bound from the fetch constant's size word: SetStreamSource leaves it as buffer size word minus the offset, and
+  // Ryujinx showed 96 bytes there for the box buffer. Guest physical memory is all mapped; 64 KB at most is read.)
+  if (first < 0 || bytes > 65536) {
+    ++g_census_reject[first < 0 ? 2 : 3];
+    return;
+  }
+  const u8 *p = GuestPhysicalPtr<const u8>(vb) + size_t(first) * stride;
+  t_census.last = p;
+  t_census.last_bytes = u32(bytes);
+  t_census.last_hash = BytesHash(p, u32(bytes));
+  if (logged <= 12 && bytes >= 36)
+    RGPU_INFO("[rm] occlusion census: box draw at {:08X}: first 3 vertices ({} {} {}) ({} {} {}) ({} {} {})",
+              vb + u32(first) * stride, BeFloat(p), BeFloat(p + 4), BeFloat(p + 8), BeFloat(p + stride),
+              BeFloat(p + stride + 4), BeFloat(p + stride + 8), BeFloat(p + 2 * stride), BeFloat(p + 2 * stride + 4),
+              BeFloat(p + 2 * stride + 8));
+  u32 i = 0;
+  for (; i + 8 <= bytes; i += 8) {
+    uint64_t v;
+    std::memcpy(&v, p + i, 8);
+    h = CensusMix(h, v);
+  }
+  for (; i < bytes; ++i)
+    h = CensusMix(h, p[i]);
+  t_census.hash = h;
+  ++t_census.hashed;
+  ++g_census_draw_hashed;
 }
 
 // queued.cpp, FlushDeferredVertices: a Begin*Vertices draw's data, now copied (the box's world-space corners).
@@ -588,6 +713,7 @@ void NoteOcclusionVertices(const u8 *vertices, u32 bytes, const u8 *indices, u32
   }
   t_census.hash = h;
   ++t_census.hashed;
+  ++g_census_draw_hashed;
 }
 bool g_occlusion_query_open = false;  // render thread: between a BEGIN and its END (draw.cpp keeps such draws)
 
@@ -671,6 +797,14 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
                            t_census.hashed == t_census.draws;
         const uint64_t frame = CensusFrame();
         pi.key = whole ? (t_census.hash | 1) : 0;
+        if (t_census.open && t_census.query == query && t_census.last) {  // the box's bytes changed since its draw?
+          if (BytesHash(t_census.last, t_census.last_bytes) != t_census.last_hash)
+            ++g_census_changed;
+          t_census.last = nullptr;
+        }
+        g_census_draws += t_census.open && t_census.query == query ? t_census.draws : 0;
+        if (t_census.open && t_census.query == query && !t_census.draws)
+          ++g_census_empty;
         pi.frame = frame;
         pi.pending = true;
         g_fold_fifo.push_back({it->second.pair, pi.seq});
@@ -774,11 +908,11 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
       }
       RGPU_INFO("[rm] occlusion census, so far: frame {} issued {} no_identity {} dup_in_frame {} moved_object {} | "
                 "asked in_time {} in_time_zero {} late {} | late later: zero {} nonzero {} never {} | history verdict: "
-                "unknown {} stale {} visible {} hidden {} (right {} wrong {}) used {} | folded {} entries {} fifo {}",
+                "unknown {} stale {} visible {} hidden {} (right {} wrong {}) used {} | folded {} entries {} fifo {} | draws {} hashed {} empty {} | rejected {} {} {} {} {} | changed_after_draw {}",
                 CensusFrame(), c[kIssued], c[kNoIdentity], c[kDupInFrame], c[kMovedObject], c[kAskedInTime],
                 c[kAskedInTimeZero], c[kAskedLate], c[kLateZero], c[kLateNonzero], c[kLateNeverIn], c[kHistUnknown],
                 c[kHistStale], c[kHistVisible], c[kHistHidden], c[kHistHiddenRight], c[kHistHiddenWrong],
-                c[kHistUsed], c[kFolded], history, fifo);
+                c[kHistUsed], c[kFolded], history, fifo, g_census_draws, g_census_draw_hashed, g_census_empty, g_census_reject[0], g_census_reject[1], g_census_reject[2], g_census_reject[3], g_census_reject[4], g_census_changed);
     }
   }
   return samples;
