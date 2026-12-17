@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <deque>
 #include <bit>
+#include <chrono>
 #include <string>
 #include <fmt/format.h>
 
@@ -391,6 +392,18 @@ REXCVAR_DEFINE_INT32(rm_occlusion_max_age, 4, "RememberMe/Graphics",
                      "rm_occlusion_history: a box result older than this many game frames is not used (ME's default 4)")
     .range(1, 120)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// remember-me-nx (2026-12-17, gate 7 next (a)): the history's bookkeeping, slimmed and measured. Ryujinx
+// (emu_runs\g7lean_old / g7lean_new, playbooks\tools\g7_occl_cost.py): hooks 840 -> 681 us/frame, box draw 5.1 -> 2.9
+// us, history answers alike (wrong 0.10 % both). On by default since then.
+REXCVAR_DEFINE_BOOL(rm_occlusion_lean, true, "RememberMe/Graphics",
+                    "rm_occlusion_history: without rm_occlusion_census skip the census-only bookkeeping (key gaps, "
+                    "dup/moved counts, the box VS check), and ask the heap whether a box's vertex memory is readable "
+                    "once per 4 KB page and game frame instead of on every read; false: as b00a15a3")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(rm_occlusion_cost_timer, false, "RememberMe/Debug",
+                    "Time the occlusion hooks (query box draws, D3DQuery_Issue, GetData) and log their cumulative cost "
+                    "([rm] occlusion cost, with the [gears] occlusion line every 5,000 GetData calls)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 namespace renut::gpu::native {
 namespace {
 constexpr u32 kQueryFakeSamples = 1000;  // the SDK's query_occlusion_fake_sample_count
@@ -493,6 +506,46 @@ uint64_t g_box_vs_match = 0, g_box_vs_other = 0;
 
 uint64_t CensusFrame() { return g_banjo_game_frames.load(std::memory_order_relaxed); }
 
+// remember-me-nx (2026-12-17, gate 7 next (a)): rm_occlusion_lean, and the census-only work it skips.
+bool OcclusionLean() {
+  static const bool on = REXCVAR_GET(rm_occlusion_lean);
+  return on;
+}
+bool CensusDiag() {
+  static const bool on = REXCVAR_GET(rm_occlusion_census) || !REXCVAR_GET(rm_occlusion_lean);
+  return on;
+}
+
+// rm_occlusion_cost_timer: wall time spent in each hook, any thread (relaxed atomics), read by the summary line.
+enum : u32 { kCostDraw, kCostIssue, kCostGet, kCostCount };
+std::atomic<uint64_t> g_cost_ns[kCostCount];
+std::atomic<uint64_t> g_cost_calls[kCostCount];
+bool CostOn() {
+  static const bool on = REXCVAR_GET(rm_occlusion_cost_timer);
+  return on;
+}
+class CostScope {
+ public:
+  explicit CostScope(u32 which) : which_(which), on_(CostOn()) {
+    if (on_)
+      t0_ = std::chrono::steady_clock::now();
+  }
+  ~CostScope() { Stop(); }
+  void Stop() {
+    if (!on_)
+      return;
+    on_ = false;
+    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0_);
+    g_cost_ns[which_].fetch_add(uint64_t(ns.count()), std::memory_order_relaxed);
+    g_cost_calls[which_].fetch_add(1, std::memory_order_relaxed);
+  }
+
+ private:
+  u32 which_;
+  bool on_;
+  std::chrono::steady_clock::time_point t0_{};
+};
+
 // A pair whose GPU count is no longer coming (its pair handed out again, or the FIFO gave up on it).
 void CensusDropLocked(PairInfo &pi) {
   if (pi.pending && pi.asked == 2)
@@ -589,6 +642,36 @@ constexpr u32 kUe3BoxVertices = 36;
 constexpr u32 kUe3MaxBoxes = 8;     // lp3-nx: a batched query draws 1-8 boxes
 constexpr u8 kDeclUsagePosition = 0;  // D3DDECLUSAGE_POSITION
 
+// remember-me-nx (2026-12-17, rm_occlusion_lean): GuestBytesReadable asks the heap (LookupHeap + QueryRangeAccess under
+// the heap's recursive mutex) and ReadFloat3 asked it twice a read, 4 times a box, ~55 boxes a frame on UE3's rendering
+// thread. Lean: a 'readable' answer is kept per 4 KB page (host address; the heaps commit whole pages of 4 KB or more)
+// for the rest of the game frame, on the box thread only. 'Not readable' is never kept. 'len' <= 4 KB: 1 or 2 pages.
+struct ReadablePage {
+  uintptr_t page = 0;
+  uint64_t frame = UINT64_MAX;
+};
+thread_local ReadablePage t_readable_pages[64];
+bool BoxBytesReadable(const u8 *p, size_t len) {
+  if (!OcclusionLean() || !p || !len)
+    return GuestBytesReadable(p, len);
+  const uint64_t frame = CensusFrame();
+  const uintptr_t first = reinterpret_cast<uintptr_t>(p) >> 12;
+  const uintptr_t last = (reinterpret_cast<uintptr_t>(p) + len - 1) >> 12;
+  const auto known = [frame](uintptr_t page) {
+    const ReadablePage &e = t_readable_pages[page & 63];
+    return e.page == page && e.frame == frame;
+  };
+  if (last - first <= 1 && known(first) && known(last))
+    return true;
+  if (!GuestBytesReadable(p, len))
+    return false;
+  if (last - first <= 1) {
+    t_readable_pages[first & 63] = {first, frame};
+    t_readable_pages[last & 63] = {last, frame};
+  }
+  return true;
+}
+
 // The first three words of element 'e' of vertex 'index' of its stream, swapped as the GPU's vfetch would, as floats.
 // Stream's fetch constant: VertexFetch[17 - stream] (word 0 the GPU address, word 1 bits 2-25 the size and bits 0-1 the
 // endian swap), stride from StreamStrides (stride / 4); read through the vertex buffer's CPU address when its header holds
@@ -616,7 +699,7 @@ bool ReadFloat3(const native::Device &d, const GuestVertexElement &e, u32 index,
   }
   const u8 *data = GuestPhysicalPtr<const u8>(base);
   const auto *vb = GuestPtr<const d3d::VertexBuffer>(d.W(native::off::StreamSources + 4 * stream));
-  if (vb && GuestBytesReadable(reinterpret_cast<const u8 *>(vb), sizeof(d3d::VertexBuffer))) {
+  if (vb && BoxBytesReadable(reinterpret_cast<const u8 *>(vb), sizeof(d3d::VertexBuffer))) {
     const u32 cpu_base = u32(vb->Format.dword[0]) & ~3u;
     const u32 gpu_base = d3d::CpuToGpuAddress(cpu_base);
     if (cpu_base >= 0x20000000u && base >= gpu_base && base - gpu_base < (u32(vb->Format.dword[1]) & 0x3FFFFFCu) &&
@@ -624,7 +707,7 @@ bool ReadFloat3(const native::Device &d, const GuestVertexElement &e, u32 index,
       data = GuestPtr<const u8>(cpu_base + (base - gpu_base));
   }
   const u8 *src = data + begin;
-  if (!GuestBytesReadable(src, 12)) {  // committed memory only
+  if (!BoxBytesReadable(src, 12)) {  // committed memory only
     why = kBoxUnreadable;
     return false;
   }
@@ -717,6 +800,7 @@ bool GuestBoxes(const native::Device &d, const DrawCall &call, u32 &boxes, float
 void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   if (!t_census.open)
     return;
+  CostScope cost(kCostDraw);
   ++t_census.draws;
   if (call.up_vertices)
     return;
@@ -724,9 +808,11 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   if (!d)
     return;
   uint64_t vs_hash = 0;
-  if (const auto *vs = FindRecord<ShaderRecord>(d.W(d3d::kDeviceOffsetVertexShader), RecordKind::VertexShader))
-    vs_hash = vs->hash;
-  if (vs_hash == kUe3BoxVs) {
+  if (CensusDiag())  // rm_occlusion_lean: the VS check only reports
+    if (const auto *vs = FindRecord<ShaderRecord>(d.W(d3d::kDeviceOffsetVertexShader), RecordKind::VertexShader))
+      vs_hash = vs->hash;
+  if (!CensusDiag()) {
+  } else if (vs_hash == kUe3BoxVs) {
     ++g_box_vs_match;
   } else {
     ++g_box_vs_other;
@@ -832,6 +918,7 @@ void OcclusionReportLocked(u32 index) {
 void NoteOcclusionIssue(u32 query, u32 flags) {
   if (!RealOcclusionOn())
     return;
+  CostScope cost(kCostIssue);
   const u8 *q = GuestPtr<u8>(query);
   if (!q || QueryBe(q + 4) != 9 || !(flags & 3))
     return;
@@ -893,7 +980,7 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
         g_fold_fifo.push_back({it->second.pair, pi.seq});
         if (!pi.key) {
           ++g_census[kNoIdentity];
-        } else {
+        } else if (CensusDiag()) {  // rm_occlusion_lean: g_key_last only feeds the census's gap/dup/moved counts
           const auto [last, inserted] = g_key_last.try_emplace(pi.key, query, frame);
           {
             const uint64_t gap = inserted ? 0 : frame - last->second.second;
@@ -924,6 +1011,7 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
 u32 OcclusionSamples(u32 query, u32 fallback) {
   if (!RealOcclusionOn())
     return fallback;
+  CostScope cost(kCostGet);
   const volatile uint64_t *words = g_occlusion_words.load(std::memory_order_acquire);
   u32 pair = 0;
   bool have = false;
@@ -978,12 +1066,26 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
     if (use_history && pi.asked == 2 && pi.verdict == kVerdictHidden)
       samples = 0;
   }
+  cost.Stop();  // the summary below is not counted
   static std::atomic<uint32_t> calls{0};
   if ((calls.fetch_add(1, std::memory_order_relaxed) + 1) % 5000 == 0) {
     RGPU_INFO("[gears] occlusion queries (gears_occlusion_real), so far: {} answered with the GPU's count ({} of them 0 "
               "samples: culled), {} not in yet (visible), {} without a pair (visible)",
               g_occlusion_counts[0].load() + g_occlusion_counts[1].load(), g_occlusion_counts[1].load(),
               g_occlusion_counts[2].load(), g_occlusion_counts[3].load());
+    if (CostOn()) {  // remember-me-nx (2026-12-17, rm_occlusion_cost_timer): cumulative; diff two lines for a window
+      uint64_t ns[kCostCount], n[kCostCount];
+      for (u32 i = 0; i < kCostCount; ++i) {
+        ns[i] = g_cost_ns[i].load(std::memory_order_relaxed);
+        n[i] = g_cost_calls[i].load(std::memory_order_relaxed);
+      }
+      RGPU_INFO("[rm] occlusion cost: frame {} lean {} census {} history {} | draw calls {} us {} | issue calls {} us {} "
+                "| getdata calls {} us {} | total us {}",
+                CensusFrame(), OcclusionLean() ? 1 : 0, REXCVAR_GET(rm_occlusion_census) ? 1 : 0,
+                REXCVAR_GET(rm_occlusion_history), n[kCostDraw], ns[kCostDraw] / 1000, n[kCostIssue],
+                ns[kCostIssue] / 1000, n[kCostGet], ns[kCostGet] / 1000,
+                (ns[kCostDraw] + ns[kCostIssue] + ns[kCostGet]) / 1000);
+    }
     if (CensusOn()) {
       uint64_t c[kCensusCount];
       size_t history = 0, fifo = 0;
