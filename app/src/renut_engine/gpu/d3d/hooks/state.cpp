@@ -600,6 +600,7 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   const u32 vb = d.W(fetch) & ~3u;
   const u32 stride = u32(d.B(native::off::StreamStrides)) * 4;
   static uint32_t logged = 0;  // the first query draws, to see what a box draw reads
+  const bool log_box = logged < 12;  // 2026-12-17: was "logged <= 12" below, true for every draw: 223k lines, 5 fps on the console (log 048)
   if (logged < 12) {
     ++logged;
     RGPU_INFO("[rm] occlusion census: query draw prim {} indexed {} count {} start_index {} start_vertex {} base_vertex "
@@ -607,26 +608,54 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
               call.count, call.start_index, call.start_vertex, call.base_vertex, d.W(fetch), d.W(fetch + 4), stride,
               d.W(native::off::StreamSources), d.W(native::off::IndexBuffer));
   }
-  {  // which vertex-shader constants place a box (the stream is one unit cube): c0-c15 of 6 boxes every 900 frames
-    static uint64_t dump_frame = 0;
-    static u32 dumped = 0, frames = 0;
+  {  // which vertex-shader constants place a box (the stream is one unit cube). Census 7 (2026-12-17): gameplay frames
+     // only (Ryujinx >= 12,000; census 6 dumped menu frames), all 256 registers: per register, how often it differs from
+     // the box drawn just before in the same frame (the per-box ones), and the non-zero registers of 10 boxes in two
+     // frames in a row (F, F+1) every 600 frames, 8 times (does a box's placement repeat the next frame?).
+    // Only on the dump frames (the 1024-word copy on every box draw is ~400k reads a frame on the console).
+    static uint64_t prev_frame = 0, pairs = 0;
+    static u32 prev[1024], diff_count[256], dump_pairs = 0, dumped = 0;
     const uint64_t frame = CensusFrame();
-    if (frames < 8 && frame % 900 == 0 && frame != dump_frame) {
-      dump_frame = frame;
-      dumped = 0;
-      ++frames;
-    }
-    if (frame == dump_frame && dumped < 6) {
-      ++dumped;
-      std::string text;
-      for (u32 r = 0; r < 16; ++r) {
-        text += fmt::format(" c{}(", r);
-        for (u32 k = 0; k < 4; ++k)
-          text += fmt::format("{}{:.4g}", k ? " " : "", std::bit_cast<float>(d.W(0x780 + r * 16 + k * 4)));
-        text += ")";
+    const bool dump_frame = frame >= 12000 && dump_pairs < 8 && (frame % 600 == 0 || frame % 600 == 1);
+    if (dump_frame) {
+      u32 cur[1024];
+      for (u32 i = 0; i < 1024; ++i)
+        cur[i] = d.W(0x780 + i * 4);
+      if (frame == prev_frame) {
+        ++pairs;
+        for (u32 r = 0; r < 256; ++r)
+          diff_count[r] += std::memcmp(cur + r * 4, prev + r * 4, 16) != 0;
       }
-      RGPU_INFO("[rm] occlusion census: frame {} box {} start_vertex {} vs{}", frame, dumped, call.start_vertex, text);
+      if (dump_frame && frame != prev_frame) {
+        dumped = 0;
+        if (frame % 600 == 1)
+          ++dump_pairs;
+        std::string top;  // the registers that differed between boxes, most often first
+        u32 order[256];
+        for (u32 r = 0; r < 256; ++r)
+          order[r] = r;
+        std::sort(order, order + 256, [](u32 a, u32 b) { return diff_count[a] > diff_count[b]; });
+        for (u32 k = 0; k < 24 && diff_count[order[k]]; ++k)
+          top += fmt::format(" c{}:{}", order[k], diff_count[order[k]]);
+        RGPU_INFO("[rm] occlusion census: vs registers differing from the previous box, of {} pairs:{}", pairs, top);
+      }
+      if (dump_frame && dumped < 10) {
+        ++dumped;
+        std::string text;
+        for (u32 r = 0; r < 256; ++r) {
+          if (!(cur[r * 4] | cur[r * 4 + 1] | cur[r * 4 + 2] | cur[r * 4 + 3]))
+            continue;
+          text += fmt::format(" c{}(", r);
+          for (u32 k = 0; k < 4; ++k)
+            text += fmt::format("{}{:.6g}", k ? " " : "", std::bit_cast<float>(cur[r * 4 + k]));
+          text += ")";
+        }
+        RGPU_INFO("[rm] occlusion census: frame {} box {} query {:08X} start_vertex {} vs{}", frame, dumped,
+                  t_census.query, call.start_vertex, text);
+      }
+      std::memcpy(prev, cur, sizeof(cur));
     }
+    prev_frame = frame;
   }
   if (!vb || !stride || !call.count || call.count > 65536) {
     ++g_census_reject[0];
@@ -676,7 +705,7 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   t_census.last = p;
   t_census.last_bytes = u32(bytes);
   t_census.last_hash = BytesHash(p, u32(bytes));
-  if (logged <= 12 && bytes >= 36)
+  if (log_box && bytes >= 36)
     RGPU_INFO("[rm] occlusion census: box draw at {:08X}: first 3 vertices ({} {} {}) ({} {} {}) ({} {} {})",
               vb + u32(first) * stride, BeFloat(p), BeFloat(p + 4), BeFloat(p + 8), BeFloat(p + stride),
               BeFloat(p + stride + 4), BeFloat(p + stride + 8), BeFloat(p + 2 * stride), BeFloat(p + 2 * stride + 4),
