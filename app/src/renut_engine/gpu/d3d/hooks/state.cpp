@@ -488,17 +488,6 @@ uint64_t g_box_why[kBoxWhyCount];
 // remember-me-nx (2026-12-17, census 10): frame gap since a key was last issued (new, 1, 2, 3, 4, 5-8, 9-16, 17-64)
 // and boxes per query draw (1..8): is the key stable but queried rarely, or does UE3's batching change it?
 uint64_t g_key_gap[8];
-// remember-me-nx (2026-12-17, census 11): the same for a key of the EXTENT only (one-box draws), and for boxes whose
-// extent key was issued the frame before: did the origin stay (zero), move by the same offset as the frame's first such
-// box (same: camera-relative boxes, UE3 PreViewTranslation?), or move otherwise (other)? Rendering thread only.
-struct ExtentSeen { uint64_t frame; float origin[3]; };
-std::mutex g_ext_mutex;
-std::unordered_map<uint64_t, ExtentSeen> g_ext_last;
-uint64_t g_ext_gap[8], g_ext_dup, g_ext_delta[3];  // delta: zero, same, other
-uint64_t g_ext_frame = 0;
-float g_ext_frame_delta[3];
-bool g_ext_frame_has = false;
-u32 g_ext_samples = 0;
 uint64_t g_boxes_per_draw[9];
 uint64_t g_box_vs_match = 0, g_box_vs_other = 0;
 
@@ -770,59 +759,15 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
     return;
   }
   ++g_boxes_per_draw[boxes];
-  if (boxes == 1) {
-    uint64_t ek = 0x51ED27Bull;
-    for (u32 c = 0; c < 3; ++c)
-      ek = CensusMix(ek, std::bit_cast<u32>(extent[0][c]));
-    const uint64_t frame = CensusFrame();
-    std::lock_guard lock(g_ext_mutex);
-    if (frame != g_ext_frame) {
-      g_ext_frame = frame;
-      g_ext_frame_has = false;
-    }
-    if (g_ext_last.size() > 65536)
-      g_ext_last.clear();
-    auto [it, inserted] = g_ext_last.try_emplace(ek, ExtentSeen{frame, {origin[0][0], origin[0][1], origin[0][2]}});
-    if (inserted) {
-      ++g_ext_gap[0];
-    } else {
-      const uint64_t gap = frame - it->second.frame;
-      if (gap == 0)
-        ++g_ext_dup;
-      else
-        ++g_ext_gap[gap <= 4 ? u32(gap) : gap <= 8 ? 5 : gap <= 16 ? 6 : 7];
-      if (gap == 1) {
-        float dlt[3];
-        for (u32 c = 0; c < 3; ++c)
-          dlt[c] = origin[0][c] - it->second.origin[c];
-        if (std::fabs(dlt[0]) + std::fabs(dlt[1]) + std::fabs(dlt[2]) < 0.01f) {
-          ++g_ext_delta[0];
-        } else if (!g_ext_frame_has) {
-          g_ext_frame_has = true;
-          std::memcpy(g_ext_frame_delta, dlt, sizeof(dlt));
-          ++g_ext_delta[1];
-        } else {
-          const bool same = std::fabs(dlt[0] - g_ext_frame_delta[0]) + std::fabs(dlt[1] - g_ext_frame_delta[1]) +
-                                std::fabs(dlt[2] - g_ext_frame_delta[2]) < 0.5f;
-          ++g_ext_delta[same ? 1 : 2];
-        }
-        if (frame >= 12000 && frame % 600 < 2 && g_ext_samples < 40) {
-          ++g_ext_samples;
-          RGPU_INFO("[rm] occlusion census extent: frame {} extent ({} {} {}) origin ({} {} {}) delta ({} {} {})", frame,
-                    extent[0][0], extent[0][1], extent[0][2], origin[0][0], origin[0][1], origin[0][2], dlt[0], dlt[1],
-                    dlt[2]);
-        }
-      }
-      it->second.frame = frame;
-      std::memcpy(it->second.origin, origin[0], sizeof(it->second.origin));
-    }
-  }
   uint64_t h = CensusMix(t_census.hash, boxes);
   for (u32 i = 0; i < boxes; ++i) {
+    // Census 11 (2026-12-17): a box's origin drifts ~0.0005-0.004 units frame to frame (its extent is exact), so the
+    // floats are rounded before hashing: origin to a 4-unit grid, extent to 2 (UE3 units, cm). Two primitives in one
+    // grid cell with the same extent share a key (dup_in_frame counts it).
     for (u32 c = 0; c < 3; ++c)
-      h = CensusMix(h, std::bit_cast<u32>(origin[i][c]));
+      h = CensusMix(h, uint64_t(int64_t(std::floor(origin[i][c] * 0.25f + 0.5f))));
     for (u32 c = 0; c < 3; ++c)
-      h = CensusMix(h, std::bit_cast<u32>(extent[i][c]));
+      h = CensusMix(h, uint64_t(int64_t(std::floor(std::fabs(extent[i][c]) * 0.5f + 0.5f))));
     if (log_box)
       RGPU_INFO("[rm] occlusion census: box {} origin ({} {} {}) extent ({} {} {})", first_box + i, origin[i][0],
                 origin[i][1], origin[i][2], extent[i][0], extent[i][1], extent[i][2]);
@@ -1059,13 +1004,6 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
                 "4 {} 5 {} 6 {} 7 {} 8 {}", gap[0], gap[1], gap[2], gap[3], gap[4], gap[5], gap[6], gap[7],
                 g_boxes_per_draw[1], g_boxes_per_draw[2], g_boxes_per_draw[3], g_boxes_per_draw[4], g_boxes_per_draw[5],
                 g_boxes_per_draw[6], g_boxes_per_draw[7], g_boxes_per_draw[8]);
-      {
-        std::lock_guard lock(g_ext_mutex);
-        RGPU_INFO("[rm] occlusion census extent keys: gap new {} 1 {} 2 {} 3 {} 4 {} 5-8 {} 9-16 {} 17-64+ {} | dup_in_frame "
-                  "{} | gap-1 origin delta zero {} same {} other {}", g_ext_gap[0], g_ext_gap[1], g_ext_gap[2],
-                  g_ext_gap[3], g_ext_gap[4], g_ext_gap[5], g_ext_gap[6], g_ext_gap[7], g_ext_dup, g_ext_delta[0],
-                  g_ext_delta[1], g_ext_delta[2]);
-      }
     }
   }
   return samples;
