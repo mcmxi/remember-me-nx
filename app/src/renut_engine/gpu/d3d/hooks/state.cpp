@@ -835,6 +835,13 @@ bool GuestBoxes(const native::Device &d, const DrawCall &call, u32 &boxes, float
 // queued.cpp, QueueDraw / QueueDeferredDraw: a draw inside the open query. A Begin*Vertices draw (up_vertices) is
 // hashed at its flush (NoteOcclusionVertices); any other draw here is UE3's box draw: the key is the raw origin and
 // extent floats of each box it draws (GuestBoxes). A draw with no box leaves the query unhashed: key 0, no history.
+// Remember Me (2026-12-18, gate 7: replay drift): the camera, logged every N ms from the first box draw of a frame's
+// occlusion queries (the scene view's constants are bound then). c5.xyz = UE3's pre-view translation (= -camera
+// position, b00a15a3); c0-c3 = the view-projection rows, whose w column (or c3.xyz) is the camera forward. Read by
+// playbooks\tools\g7_pose.py to compare replays path against path.
+REXCVAR_DEFINE_INT32(rm_pose_log_ms, 0, "Remember Me/Diagnostics",
+                     "Log the camera (VS c0-c3, c5) every this many ms during occlusion queries (0 = off)");
+
 void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   if (!t_census.open)
     return;
@@ -845,6 +852,20 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   const native::Device d = native::DeviceAt(device_va);
   if (!d)
     return;
+  if (const int32_t pose_ms = REXCVAR_GET(rm_pose_log_ms); pose_ms > 0) {
+    static std::chrono::steady_clock::time_point next_pose{};
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= next_pose) {
+      next_pose = now + std::chrono::milliseconds(pose_ms);
+      float k[24];
+      for (u32 i = 0; i < 24; ++i)
+        k[i] = std::bit_cast<float>(d.W(0x780 + i * 4));  // VS c0-c5
+      RGPU_INFO("[rm] pose c5 {:.1f} {:.1f} {:.1f} | c0 {:.4f} {:.4f} {:.4f} {:.4f} | c1 {:.4f} {:.4f} {:.4f} {:.4f} | c2 {:.4f} "
+                "{:.4f} {:.4f} {:.4f} | c3 {:.4f} {:.4f} {:.4f} {:.4f}",
+                k[20], k[21], k[22], k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7], k[8], k[9], k[10], k[11], k[12],
+                k[13], k[14], k[15]);
+    }
+  }
   uint64_t vs_hash = 0;
   if (CensusDiag())  // rm_occlusion_lean: the VS check only reports
     if (const auto *vs = FindRecord<ShaderRecord>(d.W(d3d::kDeviceOffsetVertexShader), RecordKind::VertexShader))
