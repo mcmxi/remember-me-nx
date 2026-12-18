@@ -46,8 +46,9 @@ guest_thread_entry_cores = "82D57388=0xF"
 banjo_deko3d_eager_kicks = true
 # SMAA ran on 0 frames yet kept the colour hand-over off (Gears-NX ships false).
 banjo_renut_smaa = false
-# 30 fps cap: even frame pacing in handheld (Gears-NX app/gears_switch.toml:9).
-frame_cap = "30"
+# No frame cap (the user, 2026-12-18): uncapped the Main Street stand ran 38.6 fps on an overclocked console with the
+# same draws as capped. For steady pacing instead of 30-45 fps, uncomment:
+# frame_cap = "30"
 # Occlusion queries: real GPU answers when in time, late ones from the box history (Mass Effect's query mode 3).
 # Primitives behind walls are culled as on the Xbox 360: Ryujinx draws -24 %, console Main Street stand 1.8k draws/frame.
 gears_occlusion_real = true
