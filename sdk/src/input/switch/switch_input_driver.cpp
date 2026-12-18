@@ -181,6 +181,17 @@ REXCVAR_DEFINE_STRING(input_play, "", "Input",
 // starts by itself this many seconds after the pad poll first runs (after the input_script that loads the checkpoint).
 REXCVAR_DEFINE_INT32(input_play_start_s, 0, "Input",
                      "Start the input_play replay by itself this many seconds after boot (0 = only at MINUS)");
+// Remember Me (2026-12-18, gate 7): whole console runs with no one at the pad. The recording starts at the game's first
+// pad read (the boot: menus, episode load, then the walk; MINUS still ends it) and the replay starts there too. The
+// route clock runs only while the game keeps reading the pad: a gap longer than input_route_gap_ms (a load, a hitch)
+// counts as that many ms, both when recording and when playing, so a load that takes longer in one run than in the
+// other does not shift the presses after it. Measured in Ryujinx (emu_runs\routeboot_test): the game reads the pad
+// through its loads, so no gap came up (route clock 480,712 ms = wall 480,709 ms); a press made too soon after a screen
+// appears can be lost when that screen comes later, so record with a pause on each screen and after each load.
+REXCVAR_DEFINE_BOOL(input_route_from_boot, false, "Input",
+                    "input_record / input_play start at the game's first pad read instead of at MINUS");
+REXCVAR_DEFINE_INT32(input_route_gap_ms, 250, "Input",
+                     "Route clock: a pause in the game's pad reads longer than this counts as this long (0 = wall clock)");
 
 namespace rex::ui {
 // rex/ui/overlay/debug_overlay.h (not included here because it pulls in ImGui).
@@ -868,6 +879,9 @@ struct RouteState {
   FILE *record = nullptr;
   bool recording = false, playing = false, minus_before = false, auto_done = false;
   uint64_t start_tick = 0, last_flush_tick = 0, boot_tick = 0;
+  // The route clock (input_route_gap_ms): ns of pad-read time since boot, gaps clipped.
+  uint64_t clock_ns = 0, last_read_tick = 0, start_clock_ns = 0;
+  uint32_t lines = 0;
   RouteSample last{};
   std::vector<RouteSample> samples;
   size_t next = 0;
@@ -878,6 +892,11 @@ RouteState route_;
 std::atomic<uint64_t> g_route_remote_held{0};
 uint32_t RouteMs(uint64_t start) {
   return uint32_t(armTicksToNs(armGetSystemTick() - start) / 1000000);
+}
+// Milliseconds on the route clock since the recording or replay started (wall clock when input_route_gap_ms is 0).
+uint32_t RouteClockMs(const RouteState &r) {
+  if (REXCVAR_GET(input_route_gap_ms) <= 0) return RouteMs(r.start_tick);
+  return uint32_t((r.clock_ns - r.start_clock_ns) / 1000000);
 }
 } // namespace
 
@@ -909,33 +928,57 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
   if (r.record_path.empty() && r.play_path.empty()) {
     return;
   }
+  // The route clock (input_route_gap_ms): advances with the game's pad reads; a longer pause counts as gap_ms.
+  const bool first_read = r.last_read_tick == 0;
+  {
+    const uint64_t now_tick = armGetSystemTick();
+    const int32_t gap_ms = REXCVAR_GET(input_route_gap_ms);
+    if (!first_read) {
+      const uint64_t gap_ns = armTicksToNs(now_tick - r.last_read_tick);
+      const uint64_t cap_ns = gap_ms > 0 ? uint64_t(gap_ms) * 1000000ull : gap_ns;
+      r.clock_ns += gap_ns < cap_ns ? gap_ns : cap_ns;
+      if (gap_ms > 0 && gap_ns >= 1000000000ull && (r.recording || r.playing)) {
+        REXLOG_INFO("input route: pad reads paused {} ms (route clock {} ms)", gap_ns / 1000000,
+                    RouteClockMs(r));
+      }
+    }
+    r.last_read_tick = now_tick;
+  }
+  const bool from_boot = REXCVAR_GET(input_route_from_boot);
   const bool minus = (held & HidNpadButton_Minus) != 0;
   const bool minus_pressed = minus && !r.minus_before;
   r.minus_before = minus;
   held &= ~uint64_t(HidNpadButton_Minus); // the marker is not game input
   if (!r.record_path.empty()) {
-    if (minus_pressed && !r.recording) {
+    // From boot: the first pad read opens it, once (a later MINUS never reopens it: "w" would wipe the route).
+    const bool open_now = from_boot ? (first_read && !r.recording) : (minus_pressed && !r.recording);
+    if (open_now) {
       r.record = std::fopen(r.record_path.c_str(), "w");
       r.recording = r.record != nullptr;
       r.start_tick = r.last_flush_tick = armGetSystemTick();
+      r.start_clock_ns = r.clock_ns;
+      r.lines = 0;
       r.last = RouteSample{~0u, ~0ull, 0, 0, 0, 0};
-      REXLOG_INFO("input_record: recording to {} ({})", r.record_path,
-                  r.recording ? "open" : "FAILED");
+      REXLOG_INFO("input_record: recording to {} ({}{})", r.record_path,
+                  r.recording ? "open" : "FAILED", from_boot ? ", from boot" : "");
     } else if (minus_pressed && r.recording) {
+      const uint32_t ms = RouteClockMs(r);
       std::fclose(r.record);
       r.record = nullptr;
       r.recording = false;
-      REXLOG_INFO("input_record: recording closed");
+      REXLOG_WARN("input_record: recording closed: {} lines, route clock {} ms, wall {} ms", r.lines, ms,
+                  RouteMs(r.start_tick));
     }
     if (r.recording) {
       const RouteSample m{
-          RouteMs(r.start_tick), held, left.x, left.y, right.x, right.y};
+          RouteClockMs(r), held, left.x, left.y, right.x, right.y};
       if (m.buttons != r.last.buttons || m.lx != r.last.lx ||
           m.ly != r.last.ly || m.rx != r.last.rx || m.ry != r.last.ry) {
         std::fprintf(r.record, "%u\t%llx\t%d %d %d %d\n", m.ms,
                      static_cast<unsigned long long>(m.buttons), m.lx, m.ly,
                      m.rx, m.ry);
         r.last = m;
+        ++r.lines;
       }
       if (armTicksToNs(armGetSystemTick() - r.last_flush_tick) >
           1000000000ull) {
@@ -949,22 +992,24 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
     const bool auto_start = auto_s > 0 && !r.auto_done &&
                             armTicksToNs(armGetSystemTick() - r.boot_tick) >= uint64_t(auto_s) * 1000000000ull;
     if (auto_start) r.auto_done = true;
-    if ((minus_pressed || auto_start) && !r.playing) {
+    const bool boot_start = from_boot && first_read;
+    if ((minus_pressed || auto_start || boot_start) && !r.playing) {
       r.playing = true;
       r.next = 0;
       r.current = RouteSample{};
       r.start_tick = armGetSystemTick();
-      REXLOG_INFO("input_play: playback started");
+      r.start_clock_ns = r.clock_ns;
+      REXLOG_INFO("input_play: playback started{}", boot_start ? " (from boot)" : "");
     }
     if (r.playing) {
-      const uint32_t now = RouteMs(r.start_tick);
+      const uint32_t now = RouteClockMs(r);
       while (r.next < r.samples.size() && r.samples[r.next].ms <= now) {
         r.current = r.samples[r.next++];
       }
       if (r.next >= r.samples.size() && now > r.samples.back().ms + 500) {
         r.playing = false;
         r.current = RouteSample{};
-        REXLOG_INFO("input_play: playback finished");
+        REXLOG_WARN("input_play: playback finished: route clock {} ms, wall {} ms", now, RouteMs(r.start_tick));
       }
       // The recording replaces the pad completely (sys-botbase's own presses
       // included).
