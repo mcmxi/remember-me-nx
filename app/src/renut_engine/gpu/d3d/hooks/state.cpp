@@ -433,7 +433,45 @@ struct OcclusionPair {
   u32 pair = 0;
   bool ended = false;
 };
-std::unordered_map<u32, OcclusionPair> g_occlusion_queries;  // by query object; g_occlusion_mutex
+// remember-me-nx (2026-12-18, gate 7 GetData trim): the query object -> pair table as a flat open-addressed array
+// (was std::unordered_map<u32, OcclusionPair>, Gears-NX state.cpp:520): no allocation, no node chasing, on every Issue
+// and GetData (~440 + ~480 a frame on the console in the door stretch, run 19). Entries are never erased one by one
+// (the map never erased either); at 3/4 full the table is cleared: a query that loses its pair answers "without a
+// pair (visible)", the existing fallback. g_occlusion_mutex.
+struct QuerySlot {
+  u32 query = 0;  // 0 = empty (no guest object at 0)
+  OcclusionPair value;
+};
+constexpr u32 kQuerySlotBits = 13, kQuerySlots = 1u << kQuerySlotBits;  // 8192; the pool of query objects is far fewer
+QuerySlot g_query_slots[kQuerySlots];
+u32 g_query_used = 0;
+inline u32 QuerySlotStart(u32 query) { return (query * 0x9E3779B1u) >> (32 - kQuerySlotBits); }
+OcclusionPair *FindQueryLocked(u32 query) {
+  for (u32 i = QuerySlotStart(query);; i = (i + 1) & (kQuerySlots - 1)) {
+    QuerySlot &s = g_query_slots[i];
+    if (s.query == query)
+      return &s.value;
+    if (!s.query)
+      return nullptr;  // never full: cleared at 3/4
+  }
+}
+OcclusionPair &InsertQueryLocked(u32 query) {
+  if (OcclusionPair *p = FindQueryLocked(query))
+    return *p;
+  if (g_query_used >= kQuerySlots / 4 * 3) {
+    static uint32_t clears = 0;
+    if (++clears <= 4)
+      RGPU_WARN("[rm] occlusion: query table {} / {} full, cleared (clear {})", g_query_used, kQuerySlots, clears);
+    std::fill(std::begin(g_query_slots), std::end(g_query_slots), QuerySlot{});
+    g_query_used = 0;
+  }
+  u32 i = QuerySlotStart(query);
+  while (g_query_slots[i].query)
+    i = (i + 1) & (kQuerySlots - 1);
+  g_query_slots[i].query = query;
+  ++g_query_used;
+  return g_query_slots[i].value;
+}
 u32 g_occlusion_next = 0;
 std::atomic<uint64_t> g_occlusion_counts[4];  // answered with a count above 0, with 0, not in yet, without a pair
 
@@ -949,7 +987,7 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
       const u32 pair = g_occlusion_next++ % kOcclusionPairs;
       auto *w = const_cast<uint64_t *>(words) + size_t(pair) * 4;  // both reports' value and timestamp words
       w[0] = w[1] = w[2] = w[3] = 0;
-      g_occlusion_queries[query] = OcclusionPair{pair, false};
+      InsertQueryLocked(query) = OcclusionPair{pair, false};
       index = pair * 2;
       if (CensusOn()) {  // remember-me-nx (2026-12-17): census / box history
         PairInfo &pi = g_pair_info[pair];
@@ -961,13 +999,13 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
         g_occlusion_census_open.store(true, std::memory_order_relaxed);
       }
     } else {  // END
-      const auto it = g_occlusion_queries.find(query);
-      if (it == g_occlusion_queries.end() || it->second.ended)
+      OcclusionPair *entry = FindQueryLocked(query);
+      if (!entry || entry->ended)
         return;
-      it->second.ended = true;
-      index = it->second.pair * 2 + 1;
+      entry->ended = true;
+      index = entry->pair * 2 + 1;
       if (CensusOn()) {  // remember-me-nx (2026-12-17): the box identity, and the pair waits for its fold
-        PairInfo &pi = g_pair_info[it->second.pair];
+        PairInfo &pi = g_pair_info[entry->pair];
         const bool whole = t_census.open && t_census.query == query && t_census.draws &&
                            t_census.hashed == t_census.draws;
         const uint64_t frame = CensusFrame();
@@ -977,7 +1015,7 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
           ++g_census_empty;
         pi.frame = frame;
         pi.pending = true;
-        g_fold_fifo.push_back({it->second.pair, pi.seq});
+        g_fold_fifo.push_back({entry->pair, pi.seq});
         if (!pi.key) {
           ++g_census[kNoIdentity];
         } else if (CensusDiag()) {  // rm_occlusion_lean: g_key_last only feeds the census's gap/dup/moved counts
@@ -1015,13 +1053,12 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
   const volatile uint64_t *words = g_occlusion_words.load(std::memory_order_acquire);
   u32 pair = 0;
   bool have = false;
-  {
-    std::lock_guard lock(g_occlusion_mutex);
-    const auto it = g_occlusion_queries.find(query);
-    if (it != g_occlusion_queries.end() && it->second.ended) {
-      pair = it->second.pair;
-      have = true;
-    }
+  // remember-me-nx (2026-12-18, GetData trim): one g_occlusion_mutex hold for the lookup and the census below (it was
+  // taken twice a call).
+  std::unique_lock lock(g_occlusion_mutex);
+  if (const OcclusionPair *entry = FindQueryLocked(query); entry && entry->ended) {
+    pair = entry->pair;
+    have = true;
   }
   u32 samples = fallback;
   bool in_time = false;
@@ -1042,7 +1079,6 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
   // history's verdict (and with rm_occlusion_history 1 a hidden verdict answers 0, on every GetData of that issue).
   if (have && words && CensusOn()) {
     static const bool use_history = REXCVAR_GET(rm_occlusion_history) != 0;
-    std::lock_guard lock(g_occlusion_mutex);
     CensusFoldLocked(words);
     PairInfo &pi = g_pair_info[pair];
     if (!pi.asked) {
@@ -1066,6 +1102,7 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
     if (use_history && pi.asked == 2 && pi.verdict == kVerdictHidden)
       samples = 0;
   }
+  lock.unlock();  // the summary below takes it again itself
   cost.Stop();  // the summary below is not counted
   static std::atomic<uint32_t> calls{0};
   if ((calls.fetch_add(1, std::memory_order_relaxed) + 1) % 5000 == 0) {
