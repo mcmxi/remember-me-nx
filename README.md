@@ -19,17 +19,18 @@ drawn with a native deko3d renderer. No emulation.
 |---|---|
 | Playable | every episode (0 to 8) |
 | Resolution | handheld 960x540 (battery and charger), docked 1280x720 |
-| Speed | about 28-34 fps on battery, about 45-55 fps on the charger (per episode below; no frame cap) |
+| Speed | 540p: about 28-34 fps on battery, 45-55 fps on the charger. 720p on the charger: 31-37 fps (per episode below; no frame cap) |
 | Clocks | battery: stock clocks (the default). Charger: overclocked, CPU 1785 MHz, GPU 921.6 MHz |
 | Known problems | frame dips in certain scenes |
 | Releases | source only: you build it from your own copy ([Build](#build), [CHANGELOG](CHANGELOG.md)) |
 
-Average fps per episode, handheld 960x540, a few minutes of play each (2026-12-18, version 0.3.0):
+Average fps per episode in handheld mode, a few minutes of play each (played on battery, the same input replayed on the charger; 2026-12-18, version 0.3.0):
 
 | Episode | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|
-| Battery (stock clocks) | 29 | 32-34 | 32 | 32 | 28 | 31 |
-| Charger (overclocked) | 47 | 52-55 | 53 | 51 | 45 | 48 |
+| Battery, 540p (stock clocks) | 29 | 32-34 | 32 | 32 | 28 | 31 |
+| Charger, 540p (overclocked) | 47 | 52-55 | 53 | 51 | 45 | 48 |
+| Charger, 720p (overclocked) | 34 | 37 | 34 | 36 | 31 | 37 |
 
 ---
 
@@ -112,7 +113,9 @@ To test any episode, see [`saves/`](saves/README.md): a finished-game save with 
 
 ## In-game settings menu
 
-Hold **Plus + Minus** together to open it.
+Hold **Plus + Minus** together to open it, at any time in the game (the game keeps running behind it).
+
+![The settings menu over the game](docs/images/settings_menu.jpg)
 
 | Button | Does |
 |---|---|
@@ -121,26 +124,36 @@ Hold **Plus + Minus** together to open it.
 | L / R | switch tabs |
 | Plus | close the menu (changes are saved to `remember_me_nx.toml`) |
 
-Tabs: **Settings**, **Achievements** (what you have unlocked), and a **Controls** tab per player (remap any button, or
-reset them all).
+The line under the list explains the chosen setting. Settings marked **\*** (Language, 4-core mode) take effect the next
+time the game starts; the resolutions change when the menu closes; everything else at once.
 
-| Setting | Choices |
+**Tabs:** **Settings**; **Achievements** (the game's 50, with what you have unlocked); **P1 to P4 Controls** (remap any
+button, per player).
+
+| Setting | Choices (default first) |
 |---|---|
-| Handheld resolution | 480p, 540p (default), 720p |
-| Docked resolution | 480p, 540p, 720p (default) |
-| Show FPS / Show Profiler | the live fps counter / the CPU, GPU and frame pacing windows |
-| Character Shadows / Environment Shadows | on (default) or off |
-| Language | System (the console's language) or any of the game's twelve |
-| Framerate cap | 30 fps, 60 fps or Off (this release ships with no cap) |
-| Rumble | on / off |
-| SMAA / MSAA | extra edge smoothing; both cost speed (MSAA 4x about 9 % lower fps) |
-| 4-core mode | leave on: off is much slower |
-| Xbox button layout | face buttons by position (bottom = A) or by letter |
-| Joy-Con sideways / sideways stick | one Joy-Con held sideways per player |
-| Menu buttons | the buttons that open this menu |
-| Menu colour / font / background opacity | the menu's look |
+| Handheld resolution | 540p, 480p, 720p |
+| Docked resolution | 720p, 480p, 540p |
+| Show FPS | On, Off: the live fps counter in the top-left corner |
+| Show Profiler | Off, On: CPU, GPU and frame pacing windows |
+| Character Shadows / Environment Shadows | On, Off |
+| Capture Frame Diag | for developers: logs one frame |
+| Language | System (the console's language), or any of the game's twelve |
+| Framerate cap | Off, 30 fps, 60 fps |
+| Rumble | On, Off |
+| SMAA / MSAA | Off, or extra edge smoothing (costs speed; MSAA 4x about 9 % lower fps) |
+| 4-core mode | On (leave it on: off is much slower) |
+| Xbox button layout | On: face buttons by position, as on an Xbox pad (the bottom button is A). Off: by letter |
+| Joy-Con sideways / sideways stick | On, Off: a single Joy-Con is held sideways, one per player |
+| Menu buttons | the buttons that open this menu: Plus + Minus, or five other sets |
+| Menu colour / Menu font / Background opacity | the menu's look (Green, Roboto, 80 %) |
 
-Settings marked * (Language, 4-core mode) take effect the next time the game starts.
+![The rest of the settings](docs/images/settings_menu_2.jpg)
+
+**Controls:** each Xbox 360 button and the Switch button that presses it. "Default (B)" is the built-in choice; Left /
+Right picks another button. The last row resets that player's buttons.
+
+![Player 1's controls](docs/images/controls_menu.jpg)
 
 ## Resolution: 540p handheld, 720p docked
 
