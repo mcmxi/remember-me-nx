@@ -34,6 +34,18 @@ static inline uint64_t ReadSystemTick() {
 
 namespace banjo::renderdoc { void GameFrame(); }  // me/banjo_renderdoc.cpp (banjo_renderdoc_game_s)
 
+#include <cstdio>
+#include <rex/cvar.h>
+#include <rex/logging.h>
+
+// remember-me-nx (2026-12-18, the user: fps logged more often than the 10 s report, for per-episode charts). Copied from
+// ArmyOfTwoRecompilation sdk_changes/files/src/kernel/xboxkrnl/xboxkrnl_video.cpp:431-458 (RecordGuestSwap + fps_log):
+// once a second, that second's game frames to a CSV file. Added: the seconds since the first game frame (the game log
+// says when the file opened, to line the rows up with it) and the slowest frame of the second. Off when empty.
+REXCVAR_DEFINE_STRING(fps_log, "", "Nuts&Bolts/Profiler",
+                      "Write the game fps once a second to this file (CSV: seconds since the first game frame, frames, "
+                      "fps, mean frame ms, slowest frame ms). Empty = off");
+
 namespace renut::frame_stats {
 
 namespace {
@@ -215,6 +227,34 @@ void OnGameFrame() {
         s.slow[i] = s.slow[i - 1];
       s.slow[i] = f;
       s.slow_n = std::min(s.slow_n + 1, kSlowKept);
+    }
+    // fps_log (see the cvar): game thread, under s.mutex; flushed every 5 rows so a write is rare.
+    if (const std::string &log_path = REXCVAR_GET(fps_log); !log_path.empty()) {
+      static FILE *file = nullptr;
+      static bool tried = false;
+      static Clock::time_point second_start = now;
+      static uint32_t frames = 0, rows = 0;
+      static double worst = 0.0;
+      ++frames;
+      worst = std::max(worst, ms);
+      const double elapsed = std::chrono::duration<double>(now - second_start).count();
+      if (elapsed >= 1.0) {
+        if (!file && !tried) {
+          tried = true;
+          file = std::fopen(log_path.c_str(), "w");
+          REXLOG_INFO("fps_log: {} {}, {:.3f} s after the first game frame", log_path, file ? "opened" : "NOT opened",
+                      std::chrono::duration<double>(now - s.first_frame).count());
+          if (file) std::fprintf(file, "at_s,frames,fps,mean_ms,worst_ms\n");
+        }
+        if (file) {
+          std::fprintf(file, "%.3f,%u,%.2f,%.2f,%.2f\n", std::chrono::duration<double>(now - s.first_frame).count(),
+                       frames, double(frames) / elapsed, elapsed * 1000.0 / double(frames), worst);
+          if (++rows % 5 == 0) std::fflush(file);
+        }
+        frames = 0;
+        worst = 0.0;
+        second_start = now;
+      }
     }
   } else {
     s.window_start = now;
