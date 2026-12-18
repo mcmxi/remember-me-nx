@@ -6,9 +6,9 @@ Releases are source only: you build the game from your own copy (README, "Easy b
 
 - **Faster in busy scenes:** things hidden behind walls are no longer drawn. The game asks the GPU what is hidden, as
   it does on the Xbox 360; answers that come too late are taken from the same box's recent results (Mass Effect NX's
-  method). About a quarter fewer draws in Ryujinx; on a console, Episode 1's Main Street runs at about 25-26 fps in
-  handheld on battery (540p, stock clocks).
-- **No frame cap** by default; `frame_cap = "30"` in the toml gives steady 30 fps pacing instead.
+  method). About a quarter fewer draws in Ryujinx; on a console, Episode 1's Main Street runs at about 26 fps in
+  handheld on battery (540p, stock clocks, no frame cap; 6 replayed runs of the same route, 25.8-26.2).
+- **No frame cap** by default; `frame_cap = "30"` in the toml caps it at 30 fps where the game runs faster.
 - **Audio:** the sound engine may use the fourth CPU core, so it falls behind less when the game is busy.
 - **Speed:** many render-thread and memory savings ported from Gears-NX (draw setup, copies, locks, tail calls), and
   faster CRT `memcpy`/`memset`.
