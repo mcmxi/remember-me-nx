@@ -3,15 +3,11 @@
 <img src="app/icon.png" alt="Remember Me NX" width="20%">
 
 </div>
-<h1 align=center>Remember Me — Nintendo Switch port (work in progress)</h1>
+<h1 align=center>Remember Me — Nintendo Switch port</h1>
 
 An unofficial, native Nintendo Switch port of the Xbox 360 version of **Remember Me** (2013, Dontnod Entertainment /
-Capcom).
-
-It is not an emulator. The PowerPC code of the game's `default.xex` is statically recompiled to C++ with
-[ReXGlue](https://github.com/rexglue/rexglue-sdk) and compiled natively for ARM64. The game's Direct3D 9 calls are drawn
-by a native deko3d renderer (Renut, from the Unreal Engine 3 ports listed under Credits) instead of emulating the
-Xbox 360 GPU.
+Capcom). The game's code is statically recompiled to C++ with [ReXGlue](https://github.com/rexglue/rexglue-sdk) and
+drawn with a native deko3d renderer. No emulation.
 
 **This repository contains no game files and no code from the game.** You need your own Xbox 360 copy of Remember Me.
 
@@ -21,17 +17,19 @@ Xbox 360 GPU.
 
 | | |
 |---|---|
-| Playable | almost the whole game: every episode (0 to 8) starts and plays (Ryujinx runs of each episode from the save in [`saves/`](saves/README.md); Episode 1 also on a console) |
-| Speed | about 30 fps on average in Episode 1, with drops to about 14 fps in the heaviest moments (1 % lows) |
-| Clocks used for those numbers | overclocked: CPU 1785 MHz, GPU 921.6 MHz. At stock clocks it is slower |
-| Known problems | occasional audio crackle (about 0.2 % of audio blocks late); not every episode played to the end yet |
-| Releases | source only: you build it from your own copy ([Easy build](#easy-build), [CHANGELOG](CHANGELOG.md)) |
+| Playable | every episode (0 to 8) |
+| Resolution | handheld 960x540 (battery and charger), docked 1280x720 |
+| Speed | about 28-34 fps on battery, about 45-55 fps on the charger (per episode below; no frame cap) |
+| Clocks | battery: stock clocks (the default). Charger: overclocked, CPU 1785 MHz, GPU 921.6 MHz |
+| Known problems | frame dips in certain scenes |
+| Releases | source only: you build it from your own copy ([Build](#build), [CHANGELOG](CHANGELOG.md)) |
 
-Work in progress, in the order planned: real occlusion queries (in; results still arrive late, being fixed), the audio
-thread's core placement, then GPU savings from the other UE3 ports' settings.
+Average fps per episode, handheld 960x540, a few minutes of play each (2026-12-18, version 0.3.0):
 
-If you are working on Remember Me for the Switch too, please open an issue or a pull request here instead of starting
-over.
+| Episode | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|
+| Battery (stock clocks) | 29 | 32-34 | 32 | 32 | 28 | 31 |
+| Charger (overclocked) | 47 | 52-55 | 53 | 51 | 45 | 48 |
 
 ---
 
@@ -112,14 +110,45 @@ To test any episode, see [`saves/`](saves/README.md): a finished-game save with 
 
 ---
 
+## In-game settings menu
+
+Hold **Plus + Minus** together to open it.
+
+| Button | Does |
+|---|---|
+| Up / Down | choose a setting |
+| Left / Right | change it |
+| L / R | switch tabs |
+| Plus | close the menu (changes are saved to `remember_me_nx.toml`) |
+
+Tabs: **Settings**, **Achievements** (what you have unlocked), and a **Controls** tab per player (remap any button, or
+reset them all).
+
+| Setting | Choices |
+|---|---|
+| Handheld resolution | 480p, 540p (default), 720p |
+| Docked resolution | 480p, 540p, 720p (default) |
+| Show FPS / Show Profiler | the live fps counter / the CPU, GPU and frame pacing windows |
+| Character Shadows / Environment Shadows | on (default) or off |
+| Language | System (the console's language) or any of the game's twelve |
+| Framerate cap | 30 fps, 60 fps or Off (this release ships with no cap) |
+| Rumble | on / off |
+| SMAA / MSAA | extra edge smoothing; both cost speed (MSAA 4x about 9 % lower fps) |
+| 4-core mode | leave on: off is much slower |
+| Xbox button layout | face buttons by position (bottom = A) or by letter |
+| Joy-Con sideways / sideways stick | one Joy-Con held sideways per player |
+| Menu buttons | the buttons that open this menu |
+| Menu colour / font / background opacity | the menu's look |
+
+Settings marked * (Language, 4-core mode) take effect the next time the game starts.
+
 ## Resolution: 540p handheld, 720p docked
 
 With the sample `remember_me_nx.toml`, the game renders at **540p (960x540) in handheld mode** and **720p (1280x720)
 docked**. 540p is faster; the whole frame is 540p, HUD and menus included, so text is a bit softer (still readable).
 
-**In the game:** open the settings menu with **Plus + Minus**; on the Settings tab, **Handheld resolution** and **Docked
-resolution** take 480p / 540p / 720p (D-pad Left / Right). The change applies when the menu closes (Plus) and is saved in
-`remember_me_nx.toml`.
+**In the game:** [the settings menu](#in-game-settings-menu), **Handheld resolution** / **Docked resolution**. The change
+applies when the menu closes.
 
 **Or in the file:** the handheld line in `remember_me_nx.toml` is
 
@@ -130,12 +159,8 @@ banjo_renut_render_height_handheld = 540
 Put a `#` in front of it (or set it to 720) for 720p in handheld. Docked has its own line,
 `banjo_renut_render_height_docked` (720 when it is not set).
 
-- Console, handheld, overclocked, 2026-12-14: menus about 30 fps at 720p -> about 50 fps at 540p. Episode 2 at 540p:
-  mostly 15-27 fps; in the heaviest spots the CPU side is the limit, so a lower resolution does not help there.
-- 540p uses its own shader variants; the shader file `BUILD.bat` makes holds them too.
+- In the heaviest scenes the CPU is the limit, so a lower resolution helps less there.
 - Not tested: 480p, and 540p docked.
-- Builds from before 2026-12-14 also need `banjo_renut_smaa_after_ps = ""` (in the sample file): without it, their
-  540p fell back to 720p after a few frames.
 
 ---
 ## Credits
