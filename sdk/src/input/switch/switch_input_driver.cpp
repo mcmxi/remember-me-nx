@@ -204,6 +204,9 @@ REXCVAR_DEFINE_STRING(input_play_pose_out, "", "Input",
                       "reference for input_play_steer)");
 REXCVAR_DEFINE_INT32(input_steer_lookahead_ms, 600, "Input",
                      "Steering while walking: aim at the reference path this far ahead (ms of route time)");
+REXCVAR_DEFINE_INT32(input_steer_walk_gain, 800, "Input",
+                     "Steering while walking: left stick x added per degree between the camera's facing and the path "
+                     "ahead, on top of the recorded stick (clamped to 16000)");
 REXCVAR_DEFINE_INT32(input_steer_spot_units, 40, "Input",
                      "Steering while standing: walk back to the reference spot when further than this (game units)");
 REXCVAR_DEFINE_INT32(input_steer_turn_tol_cdeg, 150, "Input",
@@ -984,9 +987,12 @@ void WritePose(RouteState &r, uint32_t ms) {
   r.pose_out_ms = ms;
   std::fprintf(r.pose_out, "%u\t%.1f %.1f %.1f %.2f %.2f\n", ms, p.x, p.y, p.z, p.yaw_deg, p.pitch_deg);
 }
-// input_play_steer: overwrite the recorded sticks so the camera follows the reference path. Walking (recorded left
-// stick pushed): aim at the path input_steer_lookahead_ms ahead, at the recorded stick's strength. Standing (recorded
-// sticks centred, reference not moving): walk back to the reference spot, then turn the camera to its facing.
+// input_play_steer: correct the recorded sticks so the camera follows the reference path. Walking (recorded left
+// stick pushed): the recorded stick (it made the reference's turns) plus a sideways correction toward the path
+// input_steer_lookahead_ms ahead. Standing (recorded sticks centred, reference not moving): back to the reference spot
+// by turning the camera toward it and then walking straight (no sideways push: in a tank-style game, like Remember
+// Me's Main Street, that circles the spot), then turn the camera to the reference facing.
+// v1 (replace the stick, aim at the path): ended the walk 1.7-2.5 m off and circled the spot (replay_steer1-6).
 void Steer(RouteState &r, uint32_t now, HidAnalogStickState &left, HidAnalogStickState &right) {
   rex::input::RoutePose p;
   PoseSample at{}, ahead{};
@@ -997,25 +1003,49 @@ void Steer(RouteState &r, uint32_t now, HidAnalogStickState &left, HidAnalogStic
   const char *mode = "hold";
   if (dist < 3000.f) {  // further than that is another place (a cut, a load): leave the recording alone
     const float sx = REXCVAR_GET(input_steer_x_sign) < 0 ? -1.f : 1.f;
-    auto aim = [&](float tx, float ty, float mag) {
-      const float a = std::atan2(ty - p.y, tx - p.x) - p.yaw_deg * 3.14159265f / 180.f;
-      left.x = int32_t(std::clamp(mag * std::sin(a) * sx, -32767.f, 32767.f));
-      left.y = int32_t(std::clamp(mag * std::cos(a), -32767.f, 32767.f));
-      ++r.steered;
+    // Degrees from the camera's facing to (tx, ty), the short way round.
+    auto bearing = [&](float tx, float ty) {
+      return WrapDeg(std::atan2(ty - p.y, tx - p.x) * 57.2957795f - p.yaw_deg);
     };
     const float rec_mag = std::sqrt(float(left.x) * left.x + float(left.y) * left.y);
     const bool ref_still = RefAt(r.ref, now + 500.0, ahead) &&
                            std::hypot(ahead.x - at.x, ahead.y - at.y) < 5.f;
     if (rec_mag > 6000.f) {
       if (RefAt(r.ref, now + double(REXCVAR_GET(input_steer_lookahead_ms)), ahead)) {
-        aim(ahead.x, ahead.y, rec_mag);
+        const float b = bearing(ahead.x, ahead.y);
+        const float fix = std::clamp(b * float(REXCVAR_GET(input_steer_walk_gain)), -16000.f, 16000.f) * sx;
+        left.x = int32_t(std::clamp(float(left.x) + fix, -32767.f, 32767.f));
+        ++r.steered;
         mode = "walk";
       }
     } else if (ref_still && right.x == 0 && right.y == 0) {
       const float tol = float(REXCVAR_GET(input_steer_turn_tol_cdeg)) / 100.f;
       if (dist > float(REXCVAR_GET(input_steer_spot_units))) {
-        aim(at.x, at.y, std::clamp(11000.f + dist * 60.f, 11000.f, 20000.f));
-        mode = "to spot";
+        const float b = bearing(at.x, at.y);
+        const float rx = (REXCVAR_GET(input_steer_rx_sign) < 0 ? -1.f : 1.f) * r.rx_flip;
+        if (std::fabs(b) > 20.f) {
+          if (r.turn_ms0 == ~0u) {
+            r.turn_ms0 = now;
+            r.turn_yaw0 = b;
+          } else if (now >= r.turn_ms0 + 400) {
+            if ((b > 0) == (r.turn_yaw0 > 0) && std::fabs(b) > std::fabs(r.turn_yaw0) + 0.5f) {
+              r.rx_flip = -r.rx_flip;
+              REXLOG_WARN("input_play: steer: turning toward the spot moved it away ({:.1f} -> {:.1f} deg): camera "
+                          "yaw sign flipped (set input_steer_rx_sign = {})", std::fabs(r.turn_yaw0), std::fabs(b),
+                          (REXCVAR_GET(input_steer_rx_sign) < 0 ? -1 : 1) * int(r.rx_flip));
+            }
+            r.turn_ms0 = ~0u;
+          }
+          right.x = int32_t(TurnStick(b) * (REXCVAR_GET(input_steer_rx_sign) < 0 ? -1.f : 1.f) * r.rx_flip);
+          (void)rx;  // face the spot first
+          mode = "to spot: turn";
+        } else {
+          left.x = 0;
+          left.y = int32_t(std::clamp(11000.f + dist * 40.f, 11000.f, 18000.f));
+          mode = "to spot: walk";
+          r.turn_ms0 = ~0u;
+        }
+        ++r.steered;
       } else if (std::fabs(yaw_err) > tol || std::fabs(pitch_err) > tol) {
         if (r.turn_ms0 == ~0u) {
           r.turn_ms0 = now;
