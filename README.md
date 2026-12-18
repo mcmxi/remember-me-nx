@@ -24,13 +24,16 @@ drawn with a native deko3d renderer. No emulation.
 | Known problems | frame dips in certain scenes |
 | Releases | source only: you build it from your own copy ([Build](#build), [CHANGELOG](CHANGELOG.md)) |
 
-Average fps per episode in handheld mode, a few minutes of play each (played on battery, the same input replayed on the charger; 2026-12-18, version 0.3.0):
+Average fps per episode in handheld mode (played on battery, the same input replayed on the charger; 2026-12-18, version 0.3.0):
 
 | Episode | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|
 | Battery, 540p (stock clocks) | 29 | 32-34 | 32 | 32 | 28 | 31 |
 | Charger, 540p (overclocked) | 47 | 52-55 | 53 | 51 | 45 | 48 |
 | Charger, 720p (overclocked) | 34 | 37 | 34 | 36 | 31 | 37 |
+
+**These are averages** over about 5 minutes or more of play in each episode. On battery at stock clocks, busy gameplay
+and fights can sit around 20-25 fps.
 
 ---
 
