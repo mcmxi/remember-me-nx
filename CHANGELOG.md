@@ -2,6 +2,22 @@
 
 Releases are source only: you build the game from your own copy (README, "Easy build").
 
+## 0.3.0 (2026-12-18)
+
+- **Faster in busy scenes:** things hidden behind walls are no longer drawn. The game asks the GPU what is hidden, as
+  it does on the Xbox 360; answers that come too late are taken from the same box's recent results (Mass Effect NX's
+  method). About a quarter fewer draws in Ryujinx; on a console, Episode 1's Main Street runs at about 25-26 fps in
+  handheld on battery (540p, stock clocks) and cutscenes at 28-30.
+- **30 fps cap on by default** (`frame_cap = "30"`), for even frame pacing.
+- **Audio:** the sound engine may use the fourth CPU core, so it falls behind less when the game is busy.
+- **Speed:** many render-thread and memory savings ported from Gears-NX (draw setup, copies, locks, tail calls), and
+  faster CRT `memcpy`/`memset`.
+- The shipped `remember_me_nx.toml` now carries every setting the console tests used; SMAA is off by default
+  (it did not run on any frame).
+- **Build:** shader conversion survives the occasional compiler crash and resumes where it stopped.
+- **For developers:** controller input can be recorded and replayed from boot (`input_record`, `input_play`), and a
+  replay can be steered back onto a recorded camera path (`input_play_steer`), for repeatable benchmarks on a console.
+
 ## 0.2.0 (2026-12-14)
 
 First versioned release.

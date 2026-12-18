@@ -37,3 +37,19 @@ banjo_renut_stream_redeem = false
 switch_perf_count_calls = false
 # Gears port 244 (7b1c7b3d): the 10 s report's per-draw counts off with the logs kept; fps/render/GPU lines stay.
 banjo_renut_draw_counts = false
+
+# 0.3.0 (2026-12-18): the settings every console run since 2026-12-15 used (runs 15-19, the replay benchmark).
+# Wwise (AK::EventManager) may use core 3 too, core 3 preferred: late audio 3.6 % under 20 fps with cores 0-2 full and
+# core 3 55 % idle (console run 028).
+guest_thread_entry_cores = "82D57388=0xF"
+# The frame goes to the GPU in earlier parts, so occlusion answers come in time (Gears-NX gears_switch_defaults.toml:202).
+banjo_deko3d_eager_kicks = true
+# SMAA ran on 0 frames yet kept the colour hand-over off (Gears-NX ships false).
+banjo_renut_smaa = false
+# 30 fps cap: even frame pacing in handheld (Gears-NX app/gears_switch.toml:9).
+frame_cap = "30"
+# Occlusion queries: real GPU answers when in time, late ones from the box history (Mass Effect's query mode 3).
+# Primitives behind walls are culled as on the Xbox 360: Ryujinx draws -24 %, console Main Street stand 1.8k draws/frame.
+gears_occlusion_real = true
+rm_occlusion_history = 1
+rm_occlusion_max_age = 16
