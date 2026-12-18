@@ -32,6 +32,7 @@
 #include <plume_deko3d.h>  // gears-nx (2026-12-11): Deko3DReportCounter / Deko3DQueryPoolWords (as gpu_profile.cpp:19)
 #endif
 #include <rex/cvar.h>
+#include <rex/input/route_pose.h>  // remember-me-nx (2026-12-18): route steering
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -852,6 +853,19 @@ void NoteOcclusionDraw(u32 device_va, const DrawCall &call) {
   const native::Device d = native::DeviceAt(device_va);
   if (!d)
     return;
+  // Route steering (rex/input/route_pose.h): the camera for input_record / input_play_steer, at most every 30 ms.
+  // Position = -c5 (UE3 pre-view translation); facing = the view-projection's w column (c0.w c1.w c2.w), length 1.000
+  // in Ryujinx (emu_runs\g7_pose_emu, 2026-12-18).
+  if (rex::input::RoutePoseWanted()) {
+    static std::chrono::steady_clock::time_point next_route_pose{};
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= next_route_pose) {
+      next_route_pose = now + std::chrono::milliseconds(30);
+      const auto F = [&](u32 i) { return std::bit_cast<float>(d.W(0x780 + i * 4)); };
+      const float fx = F(3), fy = F(7), fz = std::clamp(F(11), -1.f, 1.f);
+      rex::input::SetRoutePose(-F(20), -F(21), -F(22), std::atan2(fy, fx) * 57.2957795f, std::asin(fz) * 57.2957795f);
+    }
+  }
   if (const int32_t pose_ms = REXCVAR_GET(rm_pose_log_ms); pose_ms > 0) {
     static std::chrono::steady_clock::time_point next_pose{};
     const auto now = std::chrono::steady_clock::now();

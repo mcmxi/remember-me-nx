@@ -5,6 +5,7 @@ add_library(rexinput OBJECT
     input_system.cpp
     device_assignment.cpp
     state_merge.cpp
+    route_pose.cpp  # remember-me-nx (2026-12-18): route steering pose (rex/input/route_pose.h)
     mnk/mnk_input_driver.cpp
     nop/nop_input_driver.cpp
 )

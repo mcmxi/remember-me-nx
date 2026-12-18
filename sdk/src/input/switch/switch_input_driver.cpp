@@ -7,6 +7,7 @@
  */
 
 #include <rex/input/switch/switch_input_driver.h>
+#include <rex/input/route_pose.h>  // remember-me-nx (2026-12-18): route steering
 
 #include <algorithm>
 #include <array>
@@ -192,6 +193,31 @@ REXCVAR_DEFINE_BOOL(input_route_from_boot, false, "Input",
                     "input_record / input_play start at the game's first pad read instead of at MINUS");
 REXCVAR_DEFINE_INT32(input_route_gap_ms, 250, "Input",
                      "Route clock: a pause in the game's pad reads longer than this counts as this long (0 = wall clock)");
+// Remember Me (2026-12-18, gate 7): route steering (rex/input/route_pose.h). An open-loop replay drifts (3 of 9 console
+// replays missed their trigger); with a port that reports its camera (SetRoutePose), the replay is steered onto a
+// reference camera path. Process: I:\Claude\playbooks\switch-port-replay-benchmark\README.md
+REXCVAR_DEFINE_STRING(input_play_steer, "", "Input",
+                      "Steer the input_play replay onto this camera path (.pose file from input_record or "
+                      "input_play_pose_out); needs a port that calls rex::input::SetRoutePose");
+REXCVAR_DEFINE_STRING(input_play_pose_out, "", "Input",
+                      "Write the camera path of the input_play replay to this file (a good replay's path is the "
+                      "reference for input_play_steer)");
+REXCVAR_DEFINE_INT32(input_steer_lookahead_ms, 600, "Input",
+                     "Steering while walking: aim at the reference path this far ahead (ms of route time)");
+REXCVAR_DEFINE_INT32(input_steer_spot_units, 40, "Input",
+                     "Steering while standing: walk back to the reference spot when further than this (game units)");
+REXCVAR_DEFINE_INT32(input_steer_turn_tol_cdeg, 150, "Input",
+                     "Steering while standing: turn the camera to the reference facing when off by more than this "
+                     "(hundredths of a degree)");
+REXCVAR_DEFINE_INT32(input_steer_x_sign, 1, "Input",
+                     "Steering: +1 if pushing the left stick right moves toward the camera's yaw + 90 degrees, -1 if "
+                     "toward yaw - 90 (calibrate with playbooks/tools/route_calibrate.py)");
+REXCVAR_DEFINE_INT32(input_steer_rx_sign, 1, "Input",
+                     "Steering: +1 if right stick right raises the camera yaw, -1 if it lowers it");
+REXCVAR_DEFINE_INT32(input_steer_ry_sign, 1, "Input",
+                     "Steering: +1 if right stick up raises the camera pitch, -1 if it lowers it");
+REXCVAR_DEFINE_INT32(input_steer_log_ms, 1000, "Input",
+                     "Steering: log the camera's distance and facing error to the reference this often (0 = never)");
 
 namespace rex::ui {
 // rex/ui/overlay/debug_overlay.h (not included here because it pulls in ImGui).
@@ -873,6 +899,10 @@ struct RouteSample {
   uint64_t buttons;
   int32_t lx, ly, rx, ry;
 };
+struct PoseSample {
+  uint32_t ms;
+  float x, y, z, yaw, pitch;
+};
 struct RouteState {
   bool configured = false;
   std::string record_path, play_path;
@@ -886,6 +916,16 @@ struct RouteState {
   std::vector<RouteSample> samples;
   size_t next = 0;
   RouteSample current{};
+  // Route steering (rex/input/route_pose.h).
+  std::vector<PoseSample> ref;   // input_play_steer
+  FILE *pose_out = nullptr;      // input_record's <route>.pose, or input_play_pose_out
+  uint32_t pose_out_ms = ~0u;    // route ms of the last pose line written
+  uint64_t pose_out_serial = 0;
+  uint32_t steer_log_ms = 0;     // route ms of the last steering log line
+  uint32_t steered = 0;          // polls with a steered stick
+  // Camera turning signs found at run time: a turn that makes the error grow for 400 ms flips its sign.
+  float rx_flip = 1.f, ry_flip = 1.f, turn_yaw0 = 0.f, turn_pitch0 = 0.f;
+  uint32_t turn_ms0 = ~0u;
 };
 RouteState route_;
 // Another pad's buttons, given to player 1 while input_play is set (Poll).
@@ -897,6 +937,127 @@ uint32_t RouteMs(uint64_t start) {
 uint32_t RouteClockMs(const RouteState &r) {
   if (REXCVAR_GET(input_route_gap_ms) <= 0) return RouteMs(r.start_tick);
   return uint32_t((r.clock_ns - r.start_clock_ns) / 1000000);
+}
+float WrapDeg(float d) {
+  while (d > 180.f) d -= 360.f;
+  while (d < -180.f) d += 360.f;
+  return d;
+}
+// The reference pose at route ms t (linear between samples). False outside the path or across a gap of more than
+// 400 ms (a load or a cut: no steering there).
+bool RefAt(const std::vector<PoseSample> &ref, double t, PoseSample &out) {
+  if (ref.size() < 2 || t < ref.front().ms || t > ref.back().ms) return false;
+  const auto it = std::lower_bound(ref.begin(), ref.end(), t,
+                                   [](const PoseSample &p, double v) { return p.ms < v; });
+  if (it == ref.begin()) { out = *it; return true; }
+  const PoseSample &b = *it, &a = *(it - 1);
+  if (b.ms - a.ms > 400) return false;
+  const float f = b.ms == a.ms ? 0.f : float((t - a.ms) / double(b.ms - a.ms));
+  out.ms = uint32_t(t);
+  out.x = a.x + (b.x - a.x) * f;
+  out.y = a.y + (b.y - a.y) * f;
+  out.z = a.z + (b.z - a.z) * f;
+  out.yaw = a.yaw + WrapDeg(b.yaw - a.yaw) * f;
+  out.pitch = a.pitch + (b.pitch - a.pitch) * f;
+  return true;
+}
+// The right stick for a camera turn of `deg` degrees (sign applied by the caller). Copied from aw-nx
+// (references/aw-nx/runtime/player.cpp:277-288, TurnStick): below the game's own dead zone a gentle correction is
+// simply ignored, so at least 14000; full scale 28000 at 45 degrees.
+float TurnStick(float deg) {
+  const float want = std::clamp(deg / 45.0f, -1.0f, 1.0f) * 28000.0f;
+  return std::fabs(want) < 14000.0f ? std::copysign(14000.0f, want) : want;
+}
+// A fresh pose from the port (younger than 250 ms), or false.
+bool FreshPose(rex::input::RoutePose &p) {
+  if (!rex::input::GetRoutePose(p)) return false;
+  const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch()).count();
+  return now - p.steady_ns < 250000000;
+}
+// One pose line per 100 ms of route time, each from a new SetRoutePose.
+void WritePose(RouteState &r, uint32_t ms) {
+  if (!r.pose_out || (r.pose_out_ms != ~0u && ms < r.pose_out_ms + 100)) return;
+  rex::input::RoutePose p;
+  if (!FreshPose(p) || p.serial == r.pose_out_serial) return;
+  r.pose_out_serial = p.serial;
+  r.pose_out_ms = ms;
+  std::fprintf(r.pose_out, "%u\t%.1f %.1f %.1f %.2f %.2f\n", ms, p.x, p.y, p.z, p.yaw_deg, p.pitch_deg);
+}
+// input_play_steer: overwrite the recorded sticks so the camera follows the reference path. Walking (recorded left
+// stick pushed): aim at the path input_steer_lookahead_ms ahead, at the recorded stick's strength. Standing (recorded
+// sticks centred, reference not moving): walk back to the reference spot, then turn the camera to its facing.
+void Steer(RouteState &r, uint32_t now, HidAnalogStickState &left, HidAnalogStickState &right) {
+  rex::input::RoutePose p;
+  PoseSample at{}, ahead{};
+  if (r.ref.empty() || !FreshPose(p) || !RefAt(r.ref, now, at)) return;
+  const float dx = at.x - p.x, dy = at.y - p.y;
+  const float dist = std::sqrt(dx * dx + dy * dy);
+  const float yaw_err = WrapDeg(at.yaw - p.yaw_deg), pitch_err = at.pitch - p.pitch_deg;
+  const char *mode = "hold";
+  if (dist < 3000.f) {  // further than that is another place (a cut, a load): leave the recording alone
+    const float sx = REXCVAR_GET(input_steer_x_sign) < 0 ? -1.f : 1.f;
+    auto aim = [&](float tx, float ty, float mag) {
+      const float a = std::atan2(ty - p.y, tx - p.x) - p.yaw_deg * 3.14159265f / 180.f;
+      left.x = int32_t(std::clamp(mag * std::sin(a) * sx, -32767.f, 32767.f));
+      left.y = int32_t(std::clamp(mag * std::cos(a), -32767.f, 32767.f));
+      ++r.steered;
+    };
+    const float rec_mag = std::sqrt(float(left.x) * left.x + float(left.y) * left.y);
+    const bool ref_still = RefAt(r.ref, now + 500.0, ahead) &&
+                           std::hypot(ahead.x - at.x, ahead.y - at.y) < 5.f;
+    if (rec_mag > 6000.f) {
+      if (RefAt(r.ref, now + double(REXCVAR_GET(input_steer_lookahead_ms)), ahead)) {
+        aim(ahead.x, ahead.y, rec_mag);
+        mode = "walk";
+      }
+    } else if (ref_still && right.x == 0 && right.y == 0) {
+      const float tol = float(REXCVAR_GET(input_steer_turn_tol_cdeg)) / 100.f;
+      if (dist > float(REXCVAR_GET(input_steer_spot_units))) {
+        aim(at.x, at.y, std::clamp(11000.f + dist * 60.f, 11000.f, 20000.f));
+        mode = "to spot";
+      } else if (std::fabs(yaw_err) > tol || std::fabs(pitch_err) > tol) {
+        if (r.turn_ms0 == ~0u) {
+          r.turn_ms0 = now;
+          r.turn_yaw0 = yaw_err;
+          r.turn_pitch0 = pitch_err;
+        } else if (now >= r.turn_ms0 + 400) {
+          // Wrong sign = the error grew on the same side (an overshoot to the other side is not).
+          if (std::fabs(r.turn_yaw0) > tol && (yaw_err > 0) == (r.turn_yaw0 > 0) &&
+              std::fabs(yaw_err) > std::fabs(r.turn_yaw0) + 0.5f) {
+            r.rx_flip = -r.rx_flip;
+            REXLOG_WARN("input_play: steer: turning right moved the facing away ({:.1f} -> {:.1f} deg): camera yaw sign "
+                        "flipped (set input_steer_rx_sign = {})", std::fabs(r.turn_yaw0), std::fabs(yaw_err),
+                        (REXCVAR_GET(input_steer_rx_sign) < 0 ? -1 : 1) * int(r.rx_flip));
+          }
+          if (std::fabs(r.turn_pitch0) > tol && (pitch_err > 0) == (r.turn_pitch0 > 0) &&
+              std::fabs(pitch_err) > std::fabs(r.turn_pitch0) + 0.5f) {
+            r.ry_flip = -r.ry_flip;
+            REXLOG_WARN("input_play: steer: turning up moved the pitch away ({:.1f} -> {:.1f} deg): camera pitch sign "
+                        "flipped (set input_steer_ry_sign = {})", std::fabs(r.turn_pitch0), std::fabs(pitch_err),
+                        (REXCVAR_GET(input_steer_ry_sign) < 0 ? -1 : 1) * int(r.ry_flip));
+          }
+          r.turn_ms0 = ~0u;
+        }
+        const float rx = (REXCVAR_GET(input_steer_rx_sign) < 0 ? -1.f : 1.f) * r.rx_flip;
+        const float ry = (REXCVAR_GET(input_steer_ry_sign) < 0 ? -1.f : 1.f) * r.ry_flip;
+        if (std::fabs(yaw_err) > tol) right.x = int32_t(TurnStick(yaw_err) * rx);
+        if (std::fabs(pitch_err) > tol) right.y = int32_t(TurnStick(pitch_err) * ry);
+        ++r.steered;
+        mode = "turn";
+      } else {
+        mode = "on spot";
+        r.turn_ms0 = ~0u;
+      }
+    }
+  }
+  const int32_t log_ms = REXCVAR_GET(input_steer_log_ms);
+  if (log_ms > 0 && now >= r.steer_log_ms + uint32_t(log_ms)) {
+    r.steer_log_ms = now;
+    REXLOG_INFO("input_play: steer {} ms: {} | off the path {:.0f} units, facing {:+.1f} deg, pitch {:+.1f} deg | "
+                "stick L {} {} R {} {}",
+                now, mode, dist, yaw_err, pitch_err, left.x, left.y, right.x, right.y);
+  }
 }
 } // namespace
 
@@ -923,7 +1084,19 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
       }
       REXLOG_INFO("input_play: {} samples from {}", r.samples.size(),
                   r.play_path);
+      const std::string steer = REXCVAR_GET(input_play_steer);
+      if (!steer.empty()) {
+        if (FILE *f = std::fopen(steer.c_str(), "r")) {
+          PoseSample p{};
+          while (std::fscanf(f, "%u\t%f %f %f %f %f", &p.ms, &p.x, &p.y, &p.z, &p.yaw, &p.pitch) == 6)
+            r.ref.push_back(p);
+          std::fclose(f);
+        }
+        REXLOG_INFO("input_play: steering onto {} poses from {}", r.ref.size(), steer);
+      }
     }
+    rex::input::SetRoutePoseWanted(!r.record_path.empty() || !r.ref.empty() ||
+                                   !std::string(REXCVAR_GET(input_play_pose_out)).empty());
   }
   if (r.record_path.empty() && r.play_path.empty()) {
     return;
@@ -961,11 +1134,13 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
       r.last = RouteSample{~0u, ~0ull, 0, 0, 0, 0};
       REXLOG_INFO("input_record: recording to {} ({}{})", r.record_path,
                   r.recording ? "open" : "FAILED", from_boot ? ", from boot" : "");
+      if (r.recording) r.pose_out = std::fopen((r.record_path + ".pose").c_str(), "w");  // the camera path beside it
     } else if (minus_pressed && r.recording) {
       const uint32_t ms = RouteClockMs(r);
       std::fclose(r.record);
       r.record = nullptr;
       r.recording = false;
+      if (r.pose_out) { std::fclose(r.pose_out); r.pose_out = nullptr; }
       REXLOG_WARN("input_record: recording closed: {} lines, route clock {} ms, wall {} ms", r.lines, ms,
                   RouteMs(r.start_tick));
     }
@@ -980,8 +1155,10 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
         r.last = m;
         ++r.lines;
       }
+      WritePose(r, m.ms);
       if (armTicksToNs(armGetSystemTick() - r.last_flush_tick) >
           1000000000ull) {
+        if (r.pose_out) std::fflush(r.pose_out);
         std::fflush(r.record);
         r.last_flush_tick = armGetSystemTick();
       }
@@ -1000,6 +1177,8 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
       r.start_tick = armGetSystemTick();
       r.start_clock_ns = r.clock_ns;
       REXLOG_INFO("input_play: playback started{}", boot_start ? " (from boot)" : "");
+      const std::string pose_out = REXCVAR_GET(input_play_pose_out);
+      if (!pose_out.empty() && !r.pose_out) r.pose_out = std::fopen(pose_out.c_str(), "w");
     }
     if (r.playing) {
       const uint32_t now = RouteClockMs(r);
@@ -1009,7 +1188,9 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
       if (r.next >= r.samples.size() && now > r.samples.back().ms + 500) {
         r.playing = false;
         r.current = RouteSample{};
-        REXLOG_WARN("input_play: playback finished: route clock {} ms, wall {} ms", now, RouteMs(r.start_tick));
+        if (r.pose_out) { std::fclose(r.pose_out); r.pose_out = nullptr; }
+        REXLOG_WARN("input_play: playback finished: route clock {} ms, wall {} ms, {} steered polls", now,
+                    RouteMs(r.start_tick), r.steered);
       }
       // The recording replaces the pad completely (sys-botbase's own presses
       // included).
@@ -1018,6 +1199,10 @@ static void RouteRecording(uint64_t &held, HidAnalogStickState &left,
       left.y = r.current.ly;
       right.x = r.current.rx;
       right.y = r.current.ry;
+      if (r.playing) {
+        Steer(r, now, left, right);
+        WritePose(r, now);
+      }
     }
   }
 }
